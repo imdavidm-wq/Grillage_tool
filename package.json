@@ -1,0 +1,23 @@
+{
+  "name": "grillage-tool",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Preliminary stiffened-panel / grillage assessment tool (concept design only)",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "@preact/preset-vite": "^2.10.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.3.8",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  },
+  "dependencies": {
+    "preact": "^11.2.0"
+  }
+}
