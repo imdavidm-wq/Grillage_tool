@@ -31,6 +31,8 @@ export function effectiveBreadth(
   userValue: number | undefined,
   equipmentDominated: boolean,
   prefix: string,
+  /** Optional C_L taken from an actual moment diagram (zero-moment points s1 < s2). */
+  clFromDiagram?: { value: number; s1: number; s2: number },
 ): EffectiveBreadthResult {
   if (method === 'full') {
     return {
@@ -103,22 +105,34 @@ export function effectiveBreadth(
       ],
     };
   }
-  const CL = zeroMomentLength(L_mm, end);
+  const CL = clFromDiagram ? clFromDiagram.value : zeroMomentLength(L_mm, end);
   const r = faulknerRatio(b_mm, CL);
   const capped = r > 1;
   const be = Math.min(r, 1) * b_mm;
+  const clStep: Step = clFromDiagram
+    ? {
+        id: `${prefix}.CL`,
+        title: 'Distance between points of zero bending moment around the peak sagging moment',
+        category: 'NUM',
+        ref: 'EQ-13',
+        symbolic: 'C_L = s_{0,2} - s_{0,1}',
+        substituted: `C_L = ${tex(clFromDiagram.s2)} - ${tex(clFromDiagram.s1)}`,
+        result: { value: CL, unit: 'mm' },
+        note: 'Zero-moment points located on the rigid-support (Method A) moment diagram of this member, which does not depend on EI. Faulkner defines C_L this way (PDF p. 11).',
+      }
+    : {
+        id: `${prefix}.CL`,
+        title: 'Distance between points of zero bending moment (uniform load)',
+        category: 'DER',
+        ref: 'EQ-13',
+        source: 'From Roark 7th ed. Table 8.1 case 2d/2e moment diagram, printed p. 193',
+        symbolic: end === 'SS' ? 'C_L = L' : 'C_L = \\frac{L}{\\sqrt{3}}',
+        substituted: end === 'SS' ? `C_L = ${tex(L_mm)}` : `C_L = \\frac{${tex(L_mm)}}{\\sqrt{3}}`,
+        result: { value: CL, unit: 'mm' },
+        note: end === 'FF' ? 'Sagging region of a fixed-ended member; hogging-zone breadth is not refined.' : undefined,
+      };
   const steps: Step[] = [
-    {
-      id: `${prefix}.CL`,
-      title: 'Distance between points of zero bending moment (uniform load)',
-      category: 'DER',
-      ref: 'EQ-13',
-      source: 'From Roark 7th ed. Table 8.1 case 2d/2e moment diagram, printed p. 193',
-      symbolic: end === 'SS' ? 'C_L = L' : 'C_L = \\frac{L}{\\sqrt{3}}',
-      substituted: end === 'SS' ? `C_L = ${tex(L_mm)}` : `C_L = \\frac{${tex(L_mm)}}{\\sqrt{3}}`,
-      result: { value: CL, unit: 'mm' },
-      note: end === 'FF' ? 'Sagging region of a fixed-ended member; hogging-zone breadth is not refined in Stage 1.' : undefined,
-    },
+    clStep,
     {
       id: `${prefix}.ber`,
       title: 'Effective breadth ratio (Faulkner Eq. 1)',

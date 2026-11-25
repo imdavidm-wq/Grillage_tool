@@ -7,7 +7,7 @@ import { validateInputs } from './validate';
 import { ENGINE_VERSION } from './run';
 
 export const PROJECT_FORMAT = 'grillage-tool-project';
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
@@ -34,8 +34,15 @@ export type LoadResult =
   | { ok: true; inputs: ProjectInputs; notes: string; migratedFrom: number | null }
   | { ok: false; errors: string[] };
 
-/** Migrations: key = version migrated FROM. None exist yet (schema v1 is the first). */
-const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {};
+/** Migrations: key = version migrated FROM. Each is explicit and tested (V-R3). */
+const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
+  // v1 → v2: girders, girder loads and plate (footprint) loads introduced in Stage 2.
+  // A v1 project is a one-level panel, so: no girders and no new loads.
+  1: (inputs) => {
+    if (typeof inputs !== 'object' || inputs === null) return inputs;
+    return { ...(inputs as Record<string, unknown>), girders: null, girderLoads: [], plateLoads: [] };
+  },
+};
 
 export function parseProject(text: string): LoadResult {
   let raw: unknown;
@@ -77,10 +84,20 @@ function checkShape(x: unknown): string[] {
   const errs: string[] = [];
   const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
   if (!isObj(x)) return ['inputs: missing or not an object.'];
-  if (x.structureType !== 'minorBulkhead') errs.push('inputs.structureType: must be "minorBulkhead" in schema version 1.');
+  if (x.structureType !== 'minorBulkhead') errs.push('inputs.structureType: must be "minorBulkhead" in this version.');
   for (const k of ['panel', 'plate', 'material', 'pressure', 'stiffeners', 'criteria'])
     if (!isObj(x[k])) errs.push(`inputs.${k}: missing or not an object.`);
   if (!Array.isArray(x.memberLoads)) errs.push('inputs.memberLoads: missing or not a list.');
+  if (!Array.isArray(x.girderLoads)) errs.push('inputs.girderLoads: missing or not a list.');
+  if (!Array.isArray(x.plateLoads)) errs.push('inputs.plateLoads: missing or not a list.');
+  if (x.girders !== null) {
+    if (!isObj(x.girders)) errs.push('inputs.girders: must be null or an object.');
+    else {
+      if (!Array.isArray(x.girders.positions_mm)) errs.push('inputs.girders.positions_mm: missing or not a list.');
+      if (!isObj(x.girders.section)) errs.push('inputs.girders.section: missing or not an object.');
+      if (!isObj(x.girders.effectiveBreadth)) errs.push('inputs.girders.effectiveBreadth: missing or not an object.');
+    }
+  }
   if (isObj(x.stiffeners)) {
     if (!isObj(x.stiffeners.section)) errs.push('inputs.stiffeners.section: missing or not an object.');
     if (!isObj(x.stiffeners.effectiveBreadth)) errs.push('inputs.stiffeners.effectiveBreadth: missing or not an object.');

@@ -23,7 +23,11 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-18': 'Roark 7th ed. Table 8.1 cases 2d/2e (distributed load), printed p. 193.',
   'EQ-17/18': 'Roark 7th ed. Table 8.1 general expressions, printed p. 189.',
   'EQ-19': 'Superposition; patch = case 2(a = x1) − case 2(a = x2).',
-  'EQ-25': 'Statics: reactions from vertical equilibrium.',
+  'EQ-22': 'Crossing / supporting members: compatibility at intersections (force method, Udoeyo 2020 Ch. 10, printed p. 284); torsion neglected.',
+  'EQ-23': 'Direct stiffness, exact Euler–Bernoulli elements (slope-deflection basis, Udoeyo §11.3, printed p. 320); fixed-end actions from Roark 7th Table 8.1 cases 1d/2d.',
+  'EQ-22/23': 'Direct-stiffness beam grid (EQ-22, EQ-23).',
+  'EQ-25': 'Statics: reactions from equilibrium; reactions of one level applied as point loads on the next.',
+  'EQ-26': 'Equipment footprint on plating spread as pressure over the footprint and routed by tributary strips (idealisation).',
   'EQ-35': 'Roark 7th ed. Table 11.4 case 1a (all edges simply supported), printed p. 502.',
   'EQ-36': 'Roark 7th ed. Table 11.4 case 8a (all edges fixed), printed p. 508.',
   'EQ-37': 'Linear interpolation of tabulated plate coefficients (numerical method).',
@@ -32,6 +36,7 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-42': 'Allowable stresses: user-defined factors × σy; τ via σy/√3.',
   'EQ-43': 'Deflection limits L/n and b/n (user-defined).',
   'EQ-N1': 'Extremes evaluated analytically at breakpoints and zero-shear / zero-slope points.',
+  'EQ-N3': 'Dense Gaussian elimination with partial pivoting; residual and pivot ratio reported (AUD-06).',
   'EQ-N4': 'Unit conversion at the input boundary.',
 };
 
@@ -47,6 +52,9 @@ const ASSUMPTIONS_STAGE1: [string, string][] = [
   ['P-13', 'σ = M/Z at named fibres; τ = V/(h_w t_w).'],
   ['P-14', 'Equipment amplification factors are user-defined and applied once.'],
   ['P-15', 'Allowables are user-defined; no design standard is claimed.'],
+  ['P-06', 'Two-level runs: member torsion and plate twisting stiffness neglected in the grid.'],
+  ['P-07', 'Two-level runs, Method A only: girders are rigid supports for the stiffeners. Method B (verdict) removes this assumption.'],
+  ['P-08', 'Two-level runs: members connect at points on the plate plane; neutral-axis offsets between stiffeners and girders ignored.'],
   ['—', 'Equipment loads act on the named stiffener, in the same direction as the pressure; local plating under equipment is not checked.'],
 ];
 
@@ -88,7 +96,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
 <h1>${escapeHtml(inp.title || 'Untitled')}</h1>
 <p class="disclaimer">PRELIMINARY DESIGN TOOL — concept-design exploration only. Not a substitute for finite-element analysis or design substantiation. No compliance with any design standard is claimed.</p>
 <table class="meta"><tr><td>Tool / engine version</td><td>${escapeHtml(r.engineVersion)}</td><td>Generated</td><td>${escapeHtml(generatedAt.toISOString())}</td></tr>
-<tr><td>Structure type</td><td>Minor bulkhead (one level)</td><td>Input hash</td><td><code>${inputHash}</code></td></tr>
+<tr><td>Structure type</td><td>${r.inputs.girders ? `Minor bulkhead, two levels (stiffeners on ${r.inputs.girders.positions_mm.length} girder${r.inputs.girders.positions_mm.length > 1 ? "s" : ""})` : "Minor bulkhead (one level)"}</td><td>Input hash</td><td><code>${inputHash}</code></td></tr>
 <tr><td>Prepared by</td><td class="blank"></td><td>Checked by</td><td class="blank"></td></tr></table>
 <div class="banner ${statusClass}">${escapeHtml(r.verdict)}</div>
 </header>`);
@@ -109,7 +117,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   if (r.status === 'CALCULATION INVALID')
     h.push('<p class="invalid-text">One or more audit checks failed (section 6). No PASS/FAIL verdict is given.</p>');
   h.push(
-    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
+    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg${r.mass.girders_kg > 0 ? `; girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
   );
 
   // 2 Inputs
@@ -136,6 +144,22 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
         : `Patch ${ld.w_N_per_mm} N/mm from ${ld.x1_mm} to ${ld.x2_mm} mm × factor ${ld.factor}`;
     h.push(`<tr><th>Equipment on stiffener ${ld.stiffener}${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(d)}</td></tr>`);
   }
+  if (inp.girders) {
+    const g = inp.girders;
+    const gs = g.section;
+    const gsTxt = gs.type === 'T' ? `T: web ${gs.hw_mm} × ${gs.tw_mm} mm, flange ${gs.bf_mm} × ${gs.tf_mm} mm` : `Flat bar ${gs.h_mm} × ${gs.t_mm} mm`;
+    h.push(
+      `<tr><th>Girders (level 2)</th><td>${escapeHtml(`at y = ${g.positions_mm.join(', ')} mm from stiffener end A; span ${inp.panel.width_mm} mm, ${g.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${gsTxt}; stiffeners ${g.stiffenerConnection} at the girders; effective breadth ${g.effectiveBreadth.method}`)}</td></tr>`,
+    );
+  }
+  for (const ld of inp.girderLoads ?? []) {
+    const d = ld.kind === 'point' ? `Point ${ld.P_N} N at x = ${ld.x_mm} mm × factor ${ld.factor}` : `Patch ${ld.w_N_per_mm} N/mm from ${ld.x1_mm} to ${ld.x2_mm} mm × factor ${ld.factor}`;
+    h.push(`<tr><th>Equipment on girder ${ld.girder}${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(d)}</td></tr>`);
+  }
+  for (const ld of inp.plateLoads ?? [])
+    h.push(
+      `<tr><th>Equipment footprint on plating${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(`${ld.P_N} N × factor ${ld.factor} over x ${ld.x1_mm}–${ld.x2_mm} mm, y ${ld.y1_mm}–${ld.y2_mm} mm`)}</td></tr>`,
+    );
   const c = inp.criteria;
   h.push(
     `<tr><th>Acceptance criteria <span class="cat cat-USR">USER-DEFINED</span></th><td>σ_allow = ${c.fBending}·σy (members), ${c.fPlate}·σy (plate); τ_allow = ${c.fShear}·σy/√3; member δ ≤ L/${c.memberDeflectionRatio}${c.plateDeflectionRatio !== null ? `; plate δ ≤ b/${c.plateDeflectionRatio}` : '; plate deflection not checked'}</td></tr>`,
@@ -169,6 +193,31 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     h.push(
       `<p><b>Sensitivity (effective breadth):</b> ${escapeHtml(r.sensitivity.title)} — governing member check becomes ${escapeHtml(r.sensitivity.governing.title)} on ${escapeHtml(r.sensitivity.governing.target)}, U = ${fmt(r.sensitivity.governing.U, 3)}.</p>`,
     );
+
+  // 5b Load path and method comparison
+  h.push('<h3>Load path ledger</h3><table class="grid"><tr><th>Stage</th><th>Load (kN)</th></tr>');
+  for (const l of r.ledger) h.push(`<tr><td>${escapeHtml(l.label)}</td><td>${fmt(l.value_N / 1000, 5)}</td></tr>`);
+  h.push('</table>');
+  if (r.comparison) {
+    h.push(
+      '<h3>Method A (series, rigid supports) vs Method B (coupled; verdict basis)</h3><p class="small">Method A is the hand-checkable series model; Method B removes the rigid-support assumption (P-07). Differences show how much the idealisation matters; neither is a validation of the other.</p>',
+    );
+    h.push('<table class="grid"><tr><th>Girder</th><th>Load from stiffeners, A (kN)</th><th>B (kN)</th><th>B / A</th></tr>');
+    for (const g of r.comparison.girderLoads)
+      h.push(`<tr><td>${escapeHtml(g.girder)}</td><td>${fmt(g.A / 1000, 4)}</td><td>${fmt(g.B / 1000, 4)}</td><td>${fmt(g.B / g.A, 3)}</td></tr>`);
+    h.push('</table><table class="grid"><tr><th>Member</th><th>Max U, A</th><th>Governing check, A</th><th>Max U, B</th><th>Governing check, B</th></tr>');
+    for (const row of r.comparison.rows)
+      h.push(`<tr><td>${escapeHtml(row.member)}</td><td>${fmt(row.UA, 3)}</td><td>${escapeHtml(row.checkA)}</td><td>${fmt(row.UB, 3)}</td><td>${escapeHtml(row.checkB)}</td></tr>`);
+    h.push(`</table><p class="small">Largest girder deflection at a stiffener ÷ that stiffener's own span deflection: ${fmt(r.comparison.supportFlexibility, 3)} (EQ-W4).</p>`);
+  }
+  if (r.members.length > 1) {
+    h.push('<h3>All members</h3><table class="grid"><tr><th>Member</th><th>b_e (mm)</th><th>I (mm⁴)</th><th>M<sub>max</sub> / M<sub>min</sub> (kN·m)</th><th>|V|<sub>max</sub> (kN)</th><th>Deflection (mm)</th><th>Basis</th></tr>');
+    for (const m of r.members)
+      h.push(
+        `<tr><td>${escapeHtml(m.name)}</td><td>${fmt(m.section.be_mm)}</td><td>${fmt(m.section.I)}</td><td>${fmt(m.sol.Mmax.value / 1e6, 3)} / ${fmt(m.sol.Mmin.value / 1e6, 3)}</td><td>${fmt(Math.abs(m.sol.Vabs.value) / 1000, 3)}</td><td>${fmt(m.deflection.value, 3)}</td><td>${escapeHtml(m.deflection.basis)}</td></tr>`,
+      );
+    h.push('</table>');
+  }
 
   // 6 Audits
   h.push('<h2>6 Audit checks (run on every calculation)</h2><table class="grid"><tr><th>ID</th><th>Audit</th><th>Residual</th><th>Tolerance</th><th>Result</th></tr>');

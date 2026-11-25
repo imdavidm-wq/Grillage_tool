@@ -1,4 +1,5 @@
-// Input model, schema version 1 (Stage 1 scope: one-level stiffened panel, proposal 04 §5).
+// Input model, schema version 2 (Stage 2: stiffeners optionally supported by level-2 girders,
+// equipment on stiffeners, girders or plating). Version 1 files are migrated in project.ts.
 // Internal units: N, mm, MPa (N/mm²), kg. Conversion happens only at the input boundary (units.ts).
 
 export type EndCondition = 'SS' | 'FF';
@@ -13,6 +14,33 @@ export type SectionInput =
 export type MemberLoadInput =
   | { kind: 'point'; stiffener: number; P_N: number; x_mm: number; factor: number; label?: string }
   | { kind: 'patch'; stiffener: number; w_N_per_mm: number; x1_mm: number; x2_mm: number; factor: number; label?: string };
+
+/** Level-2 girders spanning the panel width between the side boundaries (schema v2). */
+export interface GirderInput {
+  /** Positions along the stiffener span, measured from stiffener end A (mm). */
+  positions_mm: number[];
+  endCondition: EndCondition;
+  section: SectionInput;
+  effectiveBreadth: { method: EffectiveBreadthMethod; user_mm?: number };
+  /** Stiffeners continuous over the girders, or hinged at them (two separate spans). */
+  stiffenerConnection: 'continuous' | 'hinged';
+}
+
+export type GirderLoadInput =
+  | { kind: 'point'; girder: number; P_N: number; x_mm: number; factor: number; label?: string }
+  | { kind: 'patch'; girder: number; w_N_per_mm: number; x1_mm: number; x2_mm: number; factor: number; label?: string };
+
+/** Equipment footprint on the plating (route (a)): spread as pressure over the footprint and
+ *  routed to the stiffeners by their tributary strips (EQ-26). Local plating is not checked. */
+export interface PlateLoadInput {
+  P_N: number;
+  x1_mm: number;
+  x2_mm: number;
+  y1_mm: number;
+  y2_mm: number;
+  factor: number;
+  label?: string;
+}
 
 export interface ProjectInputs {
   structureType: 'minorBulkhead';
@@ -34,6 +62,10 @@ export interface ProjectInputs {
   };
   /** Equipment loads applied directly to a named stiffener (route (d), proposal 04 §6 M4). */
   memberLoads: MemberLoadInput[];
+  /** null = no girders (one-level panel). */
+  girders: GirderInput | null;
+  girderLoads: GirderLoadInput[];
+  plateLoads: PlateLoadInput[];
   criteria: {
     /** σ_allow = fBending · σy (member, both fibres). User-defined, no default. */
     fBending: number;

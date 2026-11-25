@@ -2,7 +2,7 @@ import { useMemo, useState } from 'preact/hooks';
 import type { ProjectInputs } from '../engine/types';
 import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
 import { validateInputs } from '../engine/validate';
-import { exampleInputs } from '../engine/example';
+import { exampleInputs, exampleWithGirder } from '../engine/example';
 import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
@@ -72,6 +72,7 @@ export function App() {
         <h1>Grillage Tool</h1>
         <span class="tag">PRELIMINARY DESIGN TOOL – not for substantiation · v{ENGINE_VERSION}</span>
         <button onClick={() => { setInp(exampleInputs()); setNotes(''); setStale(true); }}>Example</button>
+        <button onClick={() => { setInp(exampleWithGirder()); setNotes(''); setStale(true); }}>Example with girder</button>
         <label class="btn">
           Open…
           <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) openFile(f); (e.target as HTMLInputElement).value = ''; }} />
@@ -204,19 +205,38 @@ export function App() {
 
 function LoadPath({ r }: { r: CalcResult }) {
   if (!(r.status === 'PASS' || r.status === 'FAIL' || r.status === 'CALCULATION INVALID')) return null;
-  const L = r.inputs.panel.span_mm;
-  const applied = r.p_MPa * r.inputs.panel.width_mm * L + r.inputs.memberLoads.reduce((a, ld) => a + (ld.kind === 'point' ? ld.P_N * ld.factor : ld.w_N_per_mm * ld.factor * (ld.x2_mm - ld.x1_mm)), 0);
-  const toStiff = r.members.reduce((a, m) => a + (m.sol.RA + m.sol.RB) * m.stiffeners.length, 0);
-  const strips = r.p_MPa * (r.edgeStrips_mm[0] + r.edgeStrips_mm[1]) * L;
-  const ends = r.members.reduce((a, m) => a + m.sol.RA * m.stiffeners.length, 0);
-  const aud = r.audits.find((a) => a.id === 'AUD-01');
+  const aud = r.audits.filter((a) => a.id === 'AUD-01' || a.id === 'AUD-02');
   return (
-    <div class="kv" style={{ marginTop: '.6rem' }}>
-      <b>Load path ledger</b>
-      <span>Applied (pressure × area + equipment): <b>{fmt(applied / 1000, 4)} kN</b></span>
-      <span>→ Stiffeners: {fmt(toStiff / 1000, 4)} kN → end supports A (bottom) {fmt(ends / 1000, 4)} kN, B (top) {fmt((toStiff - ends) / 1000, 4)} kN</span>
-      <span>→ Edge strips direct to side framing: {fmt(strips / 1000, 4)} kN</span>
-      <span>Closure: {aud ? (aud.pass ? `✔ residual ${aud.residual.toExponential(1)}` : '✘ fails') : '—'}</span>
+    <div style={{ display: 'grid', gridTemplateColumns: r.comparison ? '1fr 1fr' : '1fr', gap: '1rem', marginTop: '.6rem' }}>
+      <div class="kv">
+        <b>Load path ledger{r.comparison ? ' (Method B, coupled)' : ''}</b>
+        {r.ledger.map((l, i) => (
+          <span key={i}>
+            {l.label}: <b>{fmt(l.value_N / 1000, 4)} kN</b>
+          </span>
+        ))}
+        <span>Closure: {aud.every((a) => a.pass) ? `✔ ${aud.length} equilibrium audit${aud.length > 1 ? 's' : ''} pass` : '✘ an equilibrium audit fails'}</span>
+      </div>
+      {r.comparison && (
+        <div class="kv">
+          <b>Method A (series, rigid girders) vs Method B (coupled)</b>
+          {r.comparison.girderLoads.map((g) => (
+            <span key={g.girder}>
+              {g.girder} load from stiffeners: A {fmt(g.A / 1000, 4)} kN · B {fmt(g.B / 1000, 4)} kN ({fmt(g.B / g.A, 3)}×)
+            </span>
+          ))}
+          <span class="muted">Max utilisation A → B:</span>
+          {r.comparison.rows
+            .filter((row) => row.member.startsWith('Girder') || Math.abs(row.UB - row.UA) > 0.005)
+            .slice(0, 8)
+            .map((row) => (
+              <span key={row.member}>
+                {row.member}: {fmt(row.UA, 3)} → <b>{fmt(row.UB, 3)}</b>
+              </span>
+            ))}
+          <span class="muted">Verdict uses Method B. Girder/stiffener deflection ratio {fmt(r.comparison.supportFlexibility, 2)}.</span>
+        </div>
+      )}
     </div>
   );
 }

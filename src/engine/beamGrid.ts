@@ -161,17 +161,17 @@ export function solveGrid(nodes: GridNode[], members: GridMember[]): GridSolutio
   const F = new Float64Array(nd);
   nodes.forEach((n, i) => {
     const d = wDof[i]!;
-    if (d >= 0 && n.P) F[d] += n.P;
+    if (d >= 0 && n.P) F[d] = F[d]! + n.P;
   });
   for (const e of elements) {
     const k = k4(members[e.m]!.EI, e.L);
     for (let i = 0; i < 4; i++) {
       const di = e.dofs[i]!;
       if (di < 0) continue;
-      F[di] += e.f[i]!;
+      F[di] = F[di]! + e.f[i]!;
       for (let j = 0; j < 4; j++) {
         const dj = e.dofs[j]!;
-        if (dj >= 0) K[di]![dj] += k[i]![j]!;
+        if (dj >= 0) K[di]![dj] = K[di]![dj]! + k[i]![j]!;
       }
     }
   }
@@ -360,8 +360,8 @@ function solveDense(Kin: Float64Array[], Fin: Float64Array): { x: Float64Array; 
       const row = A[r]!;
       const f = row[c]! / rowC[c]!;
       if (f === 0) continue;
-      for (let k = c; k < n; k++) row[k] -= f * rowC[k]!;
-      b[r] -= f * b[c]!;
+      for (let k = c; k < n; k++) row[k] = row[k]! - f * rowC[k]!;
+      b[r] = b[r]! - f * b[c]!;
     }
   }
   const x = new Float64Array(n);

@@ -89,6 +89,45 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
           </g>
         );
       })}
+      {/* girders (level 2) */}
+      {r.girderPositions_mm.map((y, g) => {
+        const m = r.members.find((mm) => mm.name === `Girder ${g + 1}`);
+        const U = valid && m ? memberU(r, m) : NaN;
+        const col = colourByU && valid ? uColour(U) : '#1c2430';
+        return (
+          <g key={`g${g}`}>
+            <line x1={X(0)} y1={Y(y)} x2={X(B)} y2={Y(y)} stroke={col} stroke-width={10} stroke-opacity={0.85} />
+            <text x={X(B) + 12} y={Y(y) + 4} font-size="12">G{g + 1}</text>
+            {valid && colourByU && (
+              <text x={X(B * 0.08)} y={Y(y) - 9} font-size="11" fill={U > 1 ? '#b42318' : '#1c2430'}>
+                U {fmt(U, 2)}
+              </text>
+            )}
+          </g>
+        );
+      })}
+      {/* equipment footprints on plating */}
+      {(inp.plateLoads ?? []).map((pl, i) => (
+        <g key={`pl${i}`}>
+          <rect x={X(pl.x1_mm)} y={Y(pl.y2_mm)} width={(pl.x2_mm - pl.x1_mm) * sc} height={(pl.y2_mm - pl.y1_mm) * sc} fill="#9a670030" stroke="#9a6700" stroke-dasharray="5 3" />
+          <text x={X(pl.x1_mm) + 4} y={Y(pl.y2_mm) + 13} font-size="11" fill="#9a6700">
+            {pl.label?.trim() || 'footprint'} {fmt((pl.P_N * pl.factor) / 1000, 3)} kN
+          </text>
+        </g>
+      ))}
+      {/* equipment on girders */}
+      {(inp.girderLoads ?? []).map((ld, i) => {
+        const y = r.girderPositions_mm[ld.girder - 1];
+        if (y === undefined || ld.kind !== 'point') return null;
+        return (
+          <g key={`gl${i}`}>
+            <line x1={X(ld.x_mm) - 28} y1={Y(y) - 28} x2={X(ld.x_mm) - 3} y2={Y(y) - 3} stroke="#9a6700" stroke-width="2" marker-end="url(#arr)" />
+            <text x={X(ld.x_mm) - 30} y={Y(y) - 32} font-size="11" fill="#9a6700" text-anchor="end">
+              {fmt((ld.P_N * ld.factor) / 1000, 3)} kN
+            </text>
+          </g>
+        );
+      })}
       {/* dimensions */}
       <text x={X(B / 2)} y={H - pad + 34} text-anchor="middle" font-size="12">
         panel width {fmt(B)} mm · spacing {fmt(inp.stiffeners.spacing_mm)} mm
@@ -151,7 +190,8 @@ export function MemberView({ m }: { m: MemberResult }) {
     <svg viewBox={`0 0 ${W} ${h * 3 + 70}`} role="img" aria-label="Member diagrams">
       <text x={pad} y={16} font-size="13" font-weight="600">
         {m.name}: span {fmt(L)} mm, R_A = {fmt(sol.RA / 1000, 3)} kN, R_B = {fmt(sol.RB / 1000, 3)} kN
-        {sol.end === 'FF' ? `, M_A = ${fmt(sol.MA / 1e6, 3)} kN·m, M_B = ${fmt(sol.MB / 1e6, 3)} kN·m` : ''}
+        {sol.end !== 'SS' && Math.max(Math.abs(sol.MA), Math.abs(sol.MB)) > 1e-9 * Math.max(Math.abs(sol.Mmax.value), Math.abs(sol.Mmin.value), 1) ? `, M_A = ${fmt(sol.MA / 1e6, 3)} kN·m, M_B = ${fmt(sol.MB / 1e6, 3)} kN·m` : ''}
+        {sol.end === 'grid' ? ' (coupled model, Method B)' : ''}
       </text>
       {plots.map((p, k) => {
         const top = 44 + k * h;
@@ -171,6 +211,11 @@ export function MemberView({ m }: { m: MemberResult }) {
             ))}
           </g>
         );
+      })}
+      {/* supports / connections along the member (triangles on the deflection axis) */}
+      {sol.supportS.map((sx, i) => {
+        const y0 = 44 + 2 * h + h / 2;
+        return <path key={`s${i}`} d={`M${X(sx)},${y0} l-6,10 l12,0 z`} fill="#1c2430" />;
       })}
     </svg>
   );

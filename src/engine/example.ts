@@ -17,6 +17,27 @@ export function exampleInputs(): ProjectInputs {
       effectiveBreadth: { method: 'faulkner' },
     },
     memberLoads: [{ kind: 'point', stiffener: 3, P_N: 5000, x_mm: 800, factor: 1.5, label: 'Equipment bracket' }],
+    girders: null,
+    girderLoads: [],
+    plateLoads: [],
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
+}
+
+/** Invented two-level example (seed case B12 geometry): one horizontal girder at mid-height. */
+export function exampleWithGirder(): ProjectInputs {
+  const e = exampleInputs();
+  e.title = 'Example minor bulkhead with girder (invented data)';
+  e.pressure = { value: 100, unit: 'kPa', side: 'plate' };
+  e.memberLoads = [];
+  e.girders = {
+    positions_mm: [1000],
+    endCondition: 'SS',
+    section: { type: 'T', hw_mm: 350, tw_mm: 10, bf_mm: 150, tf_mm: 15 },
+    effectiveBreadth: { method: 'faulkner' },
+    stiffenerConnection: 'continuous',
+  };
+  e.girderLoads = [];
+  e.plateLoads = [];
+  return e;
 }

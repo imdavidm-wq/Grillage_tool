@@ -54,14 +54,14 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           <label class="field">
             <span>Type</span>
             <select disabled>
-              <option>Minor bulkhead (one level)</option>
+              <option>Minor bulkhead (stiffeners, optional girders)</option>
             </select>
           </label>
           <label class="field">
             <span>Title</span>
             <input value={inp.title} onInput={(e) => update((d) => void (d.title = (e.target as HTMLInputElement).value))} />
           </label>
-          <div class="hint">Deck and major bulkhead templates arrive in later stages. Use invented, generic data only.</div>
+          <div class="hint">Deck and major bulkhead templates arrive in later stages. Use invented, generic data only (the published tool is public).</div>
         </div>
       </details>
       <details open>
@@ -93,10 +93,56 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           {inp.memberLoads.map((ld, i) => (
             <LoadRow key={i} i={i} ld={ld} n={n} errors={errors} update={update} />
           ))}
-          <div style={{ display: 'flex', gap: '.4rem' }}>
-            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'point', stiffener: 1, P_N: 1000, x_mm: d.panel.span_mm / 2, factor: 1 }))}>+ point load</button>
-            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'patch', stiffener: 1, w_N_per_mm: 10, x1_mm: 0, x2_mm: d.panel.span_mm / 2, factor: 1 }))}>+ patch load</button>
+          <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
+            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'point', stiffener: 1, P_N: 1000, x_mm: d.panel.span_mm / 2, factor: 1 }))}>+ point on stiffener</button>
+            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'patch', stiffener: 1, w_N_per_mm: 10, x1_mm: 0, x2_mm: d.panel.span_mm / 2, factor: 1 }))}>+ patch on stiffener</button>
+            <button class="small-btn" onClick={() => update((d) => void d.plateLoads.push({ P_N: 5000, x1_mm: d.panel.width_mm * 0.4, x2_mm: d.panel.width_mm * 0.6, y1_mm: d.panel.span_mm * 0.3, y2_mm: d.panel.span_mm * 0.5, factor: 1 }))}>+ footprint on plating</button>
+            {inp.girders && (
+              <button class="small-btn" onClick={() => update((d) => void d.girderLoads.push({ kind: 'point', girder: 1, P_N: 5000, x_mm: d.panel.width_mm / 2, factor: 1 }))}>+ point on girder</button>
+            )}
           </div>
+          {inp.plateLoads.map((pl, i) => {
+            const f = `plateLoads[${i + 1}]`;
+            const set = (fn: (l: (typeof inp.plateLoads)[number]) => void) => update((d) => fn(d.plateLoads[i]!));
+            return (
+              <div class="loadrow" key={`pl${i}`}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '.8rem' }}>
+                  <b>Footprint on plating {i + 1}</b>
+                  <button class="small-btn" onClick={() => update((d) => void d.plateLoads.splice(i, 1))}>remove</button>
+                </div>
+                <label class="field">
+                  <span>Label</span>
+                  <input value={pl.label ?? ''} onInput={(e) => set((l) => void (l.label = (e.target as HTMLInputElement).value))} />
+                </label>
+                <Num label="Total load P" unit="N" field={`${f}.P_N`} errors={errors} value={pl.P_N} onChange={(v) => set((l) => void (l.P_N = v))} />
+                <Num label="x₁ (across stiffeners)" unit="mm" field={`${f}.x1_mm`} errors={errors} value={pl.x1_mm} onChange={(v) => set((l) => void (l.x1_mm = v))} />
+                <Num label="x₂" unit="mm" field={`${f}.x2_mm`} errors={errors} value={pl.x2_mm} onChange={(v) => set((l) => void (l.x2_mm = v))} />
+                <Num label="y₁ (along span)" unit="mm" field={`${f}.y1_mm`} errors={errors} value={pl.y1_mm} onChange={(v) => set((l) => void (l.y1_mm = v))} />
+                <Num label="y₂" unit="mm" field={`${f}.y2_mm`} errors={errors} value={pl.y2_mm} onChange={(v) => set((l) => void (l.y2_mm = v))} />
+                <Num label="Amplification factor (user)" field={`${f}.factor`} errors={errors} value={pl.factor} onChange={(v) => set((l) => void (l.factor = v))} />
+              </div>
+            );
+          })}
+          {inp.girderLoads.map((gl, i) => {
+            const f = `girderLoads[${i + 1}]`;
+            const set = (fn: (l: (typeof inp.girderLoads)[number]) => void) => update((d) => fn(d.girderLoads[i]!));
+            return (
+              <div class="loadrow" key={`gl${i}`}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: '.8rem' }}>
+                  <b>Point load on girder {i + 1}</b>
+                  <button class="small-btn" onClick={() => update((d) => void d.girderLoads.splice(i, 1))}>remove</button>
+                </div>
+                <Num label="On girder no." field={`${f}.girder`} errors={errors} value={gl.girder} step="1" onChange={(v) => set((l) => void (l.girder = v))} />
+                {gl.kind === 'point' && (
+                  <>
+                    <Num label="Load P" unit="N" field={`${f}.P_N`} errors={errors} value={gl.P_N} onChange={(v) => set((l) => void ((l as { P_N: number }).P_N = v))} />
+                    <Num label="Position x along girder" unit="mm" field={`${f}.x_mm`} errors={errors} value={gl.x_mm} onChange={(v) => set((l) => void ((l as { x_mm: number }).x_mm = v))} />
+                  </>
+                )}
+                <Num label="Amplification factor (user)" field={`${f}.factor`} errors={errors} value={gl.factor} onChange={(v) => set((l) => void (l.factor = v))} />
+              </div>
+            );
+          })}
         </div>
       </details>
       <details open>
@@ -135,6 +181,7 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           )}
         </div>
       </details>
+      <GirdersPanel inp={inp} update={update} errors={errors} />
       <details open>
         <summary>6 Acceptance criteria (user-defined)</summary>
         <div class="body">
@@ -186,5 +233,92 @@ function LoadRow({ i, ld, n, errors, update }: { i: number; ld: MemberLoadInput;
       )}
       <Num label="Amplification factor (user)" field={`${f}.factor`} errors={errors} value={ld.factor} onChange={(v) => set((l) => void (l.factor = v))} />
     </div>
+  );
+}
+
+function GirdersPanel({ inp, update, errors }: { inp: ProjectInputs; update: Update; errors: InputError[] }) {
+  const g = inp.girders;
+  const gs = g?.section;
+  const setSec = (s: SectionInput) => update((d) => void (d.girders!.section = s));
+  return (
+    <details open={!!g}>
+      <summary>5b Girders (level 2, optional)</summary>
+      <div class="body">
+        <label class="field">
+          <span>Stiffeners supported by girders</span>
+          <input
+            type="checkbox"
+            style={{ justifySelf: 'start', width: 'auto' }}
+            checked={!!g}
+            onChange={(e) =>
+              update((d) => {
+                if ((e.target as HTMLInputElement).checked)
+                  d.girders = {
+                    positions_mm: [d.panel.span_mm / 2],
+                    endCondition: 'SS',
+                    section: { type: 'T', hw_mm: 350, tw_mm: 10, bf_mm: 150, tf_mm: 15 },
+                    effectiveBreadth: { method: 'faulkner' },
+                    stiffenerConnection: 'continuous',
+                  };
+                else {
+                  d.girders = null;
+                  d.girderLoads = [];
+                }
+              })
+            }
+          />
+        </label>
+        {g && gs && (
+          <>
+            <label class="field">
+              <span>
+                Positions along stiffener span <span class="unit">[mm, comma-separated]</span>
+              </span>
+              <input
+                class={errors.some((x) => x.field.startsWith('girders.positions_mm')) ? 'bad' : ''}
+                value={g.positions_mm.join(', ')}
+                onChange={(e) =>
+                  update((d) => {
+                    const t = (e.target as HTMLInputElement).value;
+                    d.girders!.positions_mm = t.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
+                  })
+                }
+              />
+            </label>
+            <div class="hint">Each girder spans the panel width ({inp.panel.width_mm} mm) between the side boundaries.</div>
+            <Sel label="Girder end condition" value={g.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.girders!.endCondition = v))} />
+            <Sel label="Stiffeners at girders" value={g.stiffenerConnection} options={[['continuous', 'Continuous over girders'], ['hinged', 'Hinged (separate spans)']]} onChange={(v) => update((d) => void (d.girders!.stiffenerConnection = v))} />
+            <Sel
+              label="Girder section"
+              value={gs.type}
+              options={[['T', 'T (web + flange)'], ['flat', 'Flat bar']]}
+              onChange={(v) => setSec(v === 'T' ? { type: 'T', hw_mm: 350, tw_mm: 10, bf_mm: 150, tf_mm: 15 } : { type: 'flat', h_mm: 250, t_mm: 15 })}
+            />
+            {gs.type === 'T' ? (
+              <>
+                <Num label="Web depth h_w" unit="mm" field="girders.section.hw_mm" errors={errors} value={gs.hw_mm} onChange={(v) => setSec({ ...gs, hw_mm: v })} />
+                <Num label="Web thickness t_w" unit="mm" field="girders.section.tw_mm" errors={errors} value={gs.tw_mm} onChange={(v) => setSec({ ...gs, tw_mm: v })} />
+                <Num label="Flange width b_f" unit="mm" field="girders.section.bf_mm" errors={errors} value={gs.bf_mm} onChange={(v) => setSec({ ...gs, bf_mm: v })} />
+                <Num label="Flange thickness t_f" unit="mm" field="girders.section.tf_mm" errors={errors} value={gs.tf_mm} onChange={(v) => setSec({ ...gs, tf_mm: v })} />
+              </>
+            ) : (
+              <>
+                <Num label="Bar depth h" unit="mm" field="girders.section.h_mm" errors={errors} value={gs.h_mm} onChange={(v) => setSec({ ...gs, h_mm: v })} />
+                <Num label="Bar thickness t" unit="mm" field="girders.section.t_mm" errors={errors} value={gs.t_mm} onChange={(v) => setSec({ ...gs, t_mm: v })} />
+              </>
+            )}
+            <Sel
+              label="Girder effective breadth"
+              value={g.effectiveBreadth.method}
+              options={[['faulkner', 'Faulkner Eq. (1), capped'], ['full', 'Full tributary breadth'], ['user', 'User value']]}
+              onChange={(v) => update((d) => void (d.girders!.effectiveBreadth = v === 'user' ? { method: v, user_mm: 500 } : { method: v }))}
+            />
+            {g.effectiveBreadth.method === 'user' && (
+              <Num label="User b_e (girder)" unit="mm" field="girders.effectiveBreadth.user_mm" errors={errors} value={g.effectiveBreadth.user_mm} onChange={(v) => update((d) => void (d.girders!.effectiveBreadth.user_mm = v))} />
+            )}
+          </>
+        )}
+      </div>
+    </details>
   );
 }

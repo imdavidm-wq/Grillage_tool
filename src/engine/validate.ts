@@ -87,6 +87,69 @@ export function validateInputs(inp: ProjectInputs): InputError[] {
     } else e.push({ field: `${f}.kind`, message: 'must be point or patch' });
   });
 
+  // ---- Girders (schema v2) ----
+  const L = inp.panel.span_mm;
+  const B = inp.panel.width_mm;
+  const g = inp.girders;
+  const nG = g ? g.positions_mm.length : 0;
+  if (g) {
+    if (!Array.isArray(g.positions_mm) || g.positions_mm.length === 0)
+      e.push({ field: 'girders.positions_mm', message: 'give at least one girder position, or remove the girders' });
+    g.positions_mm.forEach((y, i) => {
+      if (num(`girders.positions_mm[${i + 1}]`, y) && !(y > 0 && y < L))
+        e.push({ field: `girders.positions_mm[${i + 1}]`, message: 'girder must lie strictly between the stiffener ends' });
+    });
+    const sorted = [...g.positions_mm].sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++)
+      if (!(sorted[i]! - sorted[i - 1]! > 1e-6 * L)) e.push({ field: 'girders.positions_mm', message: 'girder positions must be distinct' });
+    if (g.endCondition !== 'SS' && g.endCondition !== 'FF') e.push({ field: 'girders.endCondition', message: 'must be SS or FF' });
+    if (g.stiffenerConnection !== 'continuous' && g.stiffenerConnection !== 'hinged')
+      e.push({ field: 'girders.stiffenerConnection', message: 'must be continuous or hinged' });
+    const gs = g.section;
+    if (gs.type === 'T') {
+      num('girders.section.hw_mm', gs.hw_mm, { gt: 0 });
+      num('girders.section.tw_mm', gs.tw_mm, { gt: 0 });
+      num('girders.section.bf_mm', gs.bf_mm, { gt: 0 });
+      num('girders.section.tf_mm', gs.tf_mm, { gt: 0 });
+    } else if (gs.type === 'flat') {
+      num('girders.section.h_mm', gs.h_mm, { gt: 0 });
+      num('girders.section.t_mm', gs.t_mm, { gt: 0 });
+    } else e.push({ field: 'girders.section.type', message: 'must be T or flat' });
+    if (!['full', 'user', 'faulkner'].includes(g.effectiveBreadth.method))
+      e.push({ field: 'girders.effectiveBreadth.method', message: 'must be full, user or faulkner' });
+    if (g.effectiveBreadth.method === 'user') num('girders.effectiveBreadth.user_mm', g.effectiveBreadth.user_mm, { gt: 0 });
+  }
+  (inp.girderLoads ?? []).forEach((ld, i) => {
+    const f = `girderLoads[${i + 1}]`;
+    if (!g) {
+      e.push({ field: f, message: 'girder loads need girders' });
+      return;
+    }
+    if (!Number.isInteger(ld.girder) || ld.girder < 1 || ld.girder > nG)
+      e.push({ field: `${f}.girder`, message: `must be a girder number from 1 to ${nG}` });
+    num(`${f}.factor`, ld.factor, { gt: 0 });
+    if (ld.kind === 'point') {
+      num(`${f}.P_N`, ld.P_N, { min: 0 });
+      if (num(`${f}.x_mm`, ld.x_mm) && !(ld.x_mm >= 0 && ld.x_mm <= B)) e.push({ field: `${f}.x_mm`, message: 'position must lie within the girder span' });
+    } else {
+      num(`${f}.w_N_per_mm`, ld.w_N_per_mm, { min: 0 });
+      if (num(`${f}.x1_mm`, ld.x1_mm) && num(`${f}.x2_mm`, ld.x2_mm)) {
+        if (!(ld.x2_mm > ld.x1_mm)) e.push({ field: `${f}.x2_mm`, message: 'patch end x2 must be greater than x1' });
+        if (ld.x1_mm < 0 || ld.x2_mm > B) e.push({ field: f, message: 'patch must lie within the girder span' });
+      }
+    }
+  });
+  (inp.plateLoads ?? []).forEach((ld, i) => {
+    const f = `plateLoads[${i + 1}]`;
+    num(`${f}.P_N`, ld.P_N, { min: 0 });
+    num(`${f}.factor`, ld.factor, { gt: 0 });
+    const ok = [ld.x1_mm, ld.x2_mm, ld.y1_mm, ld.y2_mm].every((v, j) => num(`${f}.${['x1_mm', 'x2_mm', 'y1_mm', 'y2_mm'][j]}`, v));
+    if (ok) {
+      if (!(ld.x2_mm > ld.x1_mm) || !(ld.y2_mm > ld.y1_mm)) e.push({ field: f, message: 'footprint must have x2 > x1 and y2 > y1' });
+      if (ld.x1_mm < 0 || ld.x2_mm > B || ld.y1_mm < 0 || ld.y2_mm > L) e.push({ field: f, message: 'footprint must lie within the panel' });
+    }
+  });
+
   const c = inp.criteria;
   num('criteria.fBending', c.fBending, { gt: 0 });
   num('criteria.fShear', c.fShear, { gt: 0 });
