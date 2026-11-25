@@ -110,6 +110,13 @@ instruction was "use best guesses", so the recommendation above is adopted.
 | D-11 | Adopted: git initialised before Stage 1 |
 | D-12 | Adopted: bulb flats and angles deferred |
 | D-13 | Adopted: warning thresholds as placeholders |
+| D-A | **Decided:** applicability warnings qualify the verdict (`PASS – OUTSIDE VALIDATED RANGE`) |
+| D-B | **Decided:** coupled multi-level solve is Method B from Stage 2; rigid-support series is Method A |
+| D-C | **Decided:** thinned Stage 1 scope (04 §5) |
+| Addendum B | GitHub Pages and local `file://` delivery from one build; versioned JSON project files; generic material only. Before the first push, decide whether the open-access PDFs are published |
+
+Node.js v26.13.1 LTS installed at user level (D-1). Git initialised (D-11).
+Full revision record: `04_revisions_after_review.md`.
 
 ## Questions for you
 

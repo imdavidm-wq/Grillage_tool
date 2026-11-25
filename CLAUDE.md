@@ -11,11 +11,13 @@ older, superseded draft, kept for context only.
 
 ## Current status
 
-- Phase 0 proposal reviewed 2026-11-25 (`docs/proposal/`). Decisions are in
-  the `00_summary.md` decision log: b_e capped at s; validation band ±5%;
-  other recommendations adopted. Next: Stage 1 (verified one-way core),
-  starting once Node LTS installation and git initialisation are confirmed.
-  Update this line when the phase changes.
+- Phase 0 proposal approved 2026-11-25 (`docs/proposal/`, with
+  `04_revisions_after_review.md` governing where documents differ). Decisions
+  are in the `00_summary.md` decision log. **Current: Stage 1** (thinned scope,
+  04 §5). Node v26.13.1 LTS is in
+  `%LOCALAPPDATA%\Programs\node-v26.13.1-win-x64` (on the user PATH; a fresh
+  shell may need that folder added to PATH explicitly). Update this line when
+  the phase changes.
 
 ## Folder map
 

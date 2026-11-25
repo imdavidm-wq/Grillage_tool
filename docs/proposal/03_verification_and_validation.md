@@ -1,5 +1,7 @@
 # 03 Verification and Validation Strategy
 
+> **Revised 2026-11-25:** see `04_revisions_after_review.md` (Addendum B delivery and save/load, status qualifier D-A, coupled Method B from Stage 2 D-B, thinned Stage 1 D-C, review corrections). Where they differ, 04 governs.
+
 **Phase 0 · for approval · 2026-11-25.** This covers brief item 15 and the
 brief's seven V&V tasks:
 
@@ -203,7 +205,7 @@ search). **Tolerances:** see §6.
 |---|---|---|---|---|---|
 | V-U1 | Utilisation arithmetic and governing selection (hand-computed for V-E2E1) | M | Hand | — | T0 |
 | V-U2 | **Fault injection:** force each AUD to fail → status CALCULATION INVALID, never PASS/FAIL, and no utilisation colours drawn | S | Spec | Invalid | exact |
-| V-U3 | Warnings never change PASS/FAIL | S | Spec | — | exact |
+| V-U3 | Applicability warnings add the qualifier OUTSIDE VALIDATED RANGE without flipping PASS/FAIL; informational warnings change nothing (D-A) | S | Spec | — | exact |
 | V-R1 | Every number in the report HTML = record value at stated precision (parse and compare) | S | Record | Identical | exact |
 | V-R2 | Report contains: b_e method, BCs, routing rule, solver, criteria tagged USER-DEFINED, active P-xx list, EQ rows used | S | Spec | Present | exact |
 | V-R3 | Save → load JSON → rerun gives an identical record (hash) | S | — | Identical | exact |

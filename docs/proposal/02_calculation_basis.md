@@ -1,5 +1,7 @@
 # 02 Calculation Basis (proposed)
 
+> **Revised 2026-11-25:** see `04_revisions_after_review.md` (Addendum B delivery and save/load, status qualifier D-A, coupled Method B from Stage 2 D-B, thinned Stage 1 D-C, review corrections). Where they differ, 04 governs.
+
 **Phase 0 · for approval · 2026-11-25.** Once approved, the rows in §K become
 Part B of `references/reference_register.md`. The "implementation" and "test"
 columns are filled in during the build.
@@ -53,7 +55,7 @@ p. = printed p. + 12. Udoeyo: PDF p. = printed p. − 1.**
 | EQ-06 | Plate flexural rigidity D = E t³ / (12(1 − ν²)) | REF | T&W-K Notation (printed p. xiii, PDF p. 11 ✔ image) and Ch. 1; MIT Recitation 5 | Used for plate checks and EQ-21 |
 | EQ-10 | b_e = s (full tributary breadth) | IDL | — | Upper bound on attached plate |
 | EQ-11 | b_e = user value (≤ s unless explicitly allowed) | USR | — | |
-| EQ-12 | **Faulkner shear-lag breadth:** b_e/s = 1.1 / (1 + 2 (s/C_L)²), then b_e = min(b_e, s) | REF (formula) + IDL (cap, C_L choice) | Faulkner 1973, Part I, **Eq. (1), PDF p. 11 ✔ image** (printed as b_e = 1.1/(1+2(B/CL)²); read as the ratio b_e/b, resolution R-002); Fig. 2, PDF p. 12. Described there as an algebraic approximation for **uniform loading on multiple stiffeners**; effective breadth "does not depend upon thickness" | Cap at 1.0 is an idealisation (R-003). **Reference disagreement:** Roark 7th §8.12 table (printed p. 174, PDF p. 180 ✔ image), case 2e (SS, uniform), gives b′/b = 0.830 at l/b = 3 and 0.897 at l/b = 4; Faulkner Eq. (1) gives 0.932 at C_L/b = 3.33. Roark's b is "actual net width of the flange (or clear distance between webs…)" (printed p. 173 ✔ text), with values from Hildebrand & Reissner for G/E = 0.375 and a stated web/cover inertia ratio (printed p. 175 ✔ text). The two describe different idealised configurations, and the tool must not mix them silently. Proposal: Faulkner for multi-stiffener plating; Roark not offered in V1 |
+| EQ-12 | **Faulkner shear-lag breadth:** b_e/s = 1.1 / (1 + 2 (s/C_L)²), then b_e = min(b_e, s) | REF (formula) + IDL (cap, C_L choice) | Faulkner 1973, Part I, **Eq. (1), PDF p. 11 ✔ image** (printed as b_e = 1.1/(1+2(B/CL)²); read as the ratio b_e/b, resolution R-002); Fig. 2, PDF p. 12. Described there as an algebraic approximation for **uniform loading on multiple stiffeners**; effective breadth "does not depend upon thickness" | Cap at 1.0 is an idealisation (R-003). **Reference disagreement:** Roark 7th §8.12 table (printed p. 174, PDF p. 180 ✔ image), case 2e (SS, uniform), gives b′/b = 0.830 at l/b = 3 and 0.897 at l/b = 4; Faulkner Eq. (1) at the same ratios gives 0.900 and 0.978 (Roark about 8% lower; corrected after review M5). Roark's b is "actual net width of the flange (or clear distance between webs…)" (printed p. 173 ✔ text), with values from Hildebrand & Reissner for G/E = 0.375 and a stated web/cover inertia ratio (printed p. 175 ✔ text). The two describe different idealised configurations, and the tool must not mix them silently. Proposal: Faulkner for multi-stiffener plating; Roark not offered in V1 |
 | EQ-13 | C_L from the boundary condition: SS uniform load → C_L = L; fixed–fixed uniform load, sagging region → C_L = L/√3 | DER | From the moment diagram M(x) = w(6Lx − 6x² − L²)/12 for the FF beam (Roark 7th Table 8.1 case 2d, printed p. 193 ✔ image, M_A = −wl²/12, max +M = wl²/24). Zeros at x = L/2 ± L/(2√3), so C_L = L/√3 (B3) | Point loads and patches: C_L is taken from the uniform-load case (idealisation, following Schade's argument summarised by Faulkner PDF p. 13 ✔ text that concentrated loads spread). Hogging regions: Roark printed p. 175 ✔ text says end-section shear lag in fixed beams is "the same as for a cantilever of span equal to the distance from the point of inflection to the adjacent end". Deferred to a later stage |
 | EQ-14 | b_e = s/2 (Clarkson, single skins) | REF (as a recommendation) | Faulkner 1973 **PDF p. 14 ✔ image**: Clarkson recommended half the stiffener spacing for single-skin structures; design stress fairly insensitive to b_e; "10–20 percent accuracy is probably the best that can be achieved" | Faulkner's exception (b) on the same page drives EQ-W2 |
 | EQ-15 | b_e = k · t (legacy) | USR | Labelled "legacy convention". Faulkner PDF p. 11 footnote ("the old 30t confusion") ✔ image | Never a default |
@@ -221,7 +223,7 @@ to the stated reference quantity. Their values are NUM choices, justified in
 **Status logic (NUM):**
 `INPUT ERROR` (validation, §G) → else `CALCULATION INVALID` (any AUD fails;
 the failing audits are listed with residuals) → else `PASS` if every check
-has U ≤ 1.0, `FAIL` otherwise. Warnings never change the status; they are
+has U ≤ 1.0, `FAIL` otherwise. Applicability warnings add the qualifier "OUTSIDE VALIDATED RANGE" (D-A, 04 §3); informational warnings are
 listed beside it.
 
 ## G. Input validation and warnings

@@ -1,5 +1,7 @@
 # 01 Design Proposal
 
+> **Revised 2026-11-25:** see `04_revisions_after_review.md` (Addendum B delivery and save/load, status qualifier D-A, coupled Method B from Stage 2 D-B, thinned Stage 1 D-C, review corrections). Where they differ, 04 governs.
+
 **Phase 0 · for review by the engineering lead · 2026-11-25**
 
 This document answers brief items 1–14 and 16–21. Item 15 (verification
@@ -232,7 +234,7 @@ configuration.
 - **Roark §8.12 (printed p. 174, PDF p. 180) gives materially lower values
   than Faulkner Eq. (1) for what looks like the same case.** For a simply
   supported beam under uniform load (Roark case 2e) at l/b = 3, b′/b = 0.830;
-  at l/b = 4, 0.897. Faulkner Eq. (1) at C_L/b = 3.33 gives 0.932. The
+  at l/b = 4, 0.897. Faulkner Eq. (1) at the same ratios gives 0.900 and 0.978, so Roark is about 8% lower. The
   definitions differ: Roark's b is the flange width per web, from
   Hildebrand–Reissner with G/E = 0.375 and an assumed web/cover inertia ratio.
   Faulkner's is the stiffener spacing in a multi-stiffener panel. This is a
