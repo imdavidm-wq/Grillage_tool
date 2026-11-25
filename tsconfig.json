@@ -13,7 +13,7 @@
     "jsxImportSource": "preact",
     "skipLibCheck": true,
     "isolatedModules": true,
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"]
   },
   "include": ["src", "tests", "vite.config.ts"]
 }

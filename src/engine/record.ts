@@ -75,9 +75,14 @@ export function fmt(x: number, sf = 4): string {
   if (ax >= 1e5 || ax < 1e-3) {
     const s = x.toExponential(sf - 1);
     const [m, e] = s.split('e');
-    return `${trim(m ?? '')}×10^${Number(e)}`;
+    return `${trim(m ?? '')}×10${superscript(String(Number(e)))}`;
   }
   return trim(x.toPrecision(sf));
+}
+
+const SUP: Record<string, string> = { '-': '⁻', '0': '⁰', '1': '¹', '2': '²', '3': '³', '4': '⁴', '5': '⁵', '6': '⁶', '7': '⁷', '8': '⁸', '9': '⁹' };
+function superscript(s: string): string {
+  return [...s].map((c) => SUP[c] ?? c).join('');
 }
 
 function trim(s: string): string {

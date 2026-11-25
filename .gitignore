@@ -11,3 +11,8 @@ node_modules/
 dist/
 coverage/
 *.log
+
+# Full-text extractions of licensed books: local search aids only, never commit
+references/_index/strength-of-materials*.txt
+references/_index/Roark*.txt
+references/_index/Timoshenko*.txt

@@ -14,7 +14,8 @@ older, superseded draft, kept for context only.
 - Phase 0 proposal approved 2026-11-25 (`docs/proposal/`, with
   `04_revisions_after_review.md` governing where documents differ). Decisions
   are in the `00_summary.md` decision log. **Current: Stage 1** (thinned scope,
-  04 §5). Node v26.13.1 LTS is in
+  04 §5) implemented and awaiting review: `npm test` (verification), `npm run
+  build` (single file `dist/index.html`). Not yet pushed to GitHub. Node v26.13.1 LTS is in
   `%LOCALAPPDATA%\Programs\node-v26.13.1-win-x64` (on the user PATH; a fresh
   shell may need that folder added to PATH explicitly). Update this line when
   the phase changes.

@@ -1,0 +1,222 @@
+import { useMemo, useState } from 'preact/hooks';
+import type { ProjectInputs } from '../engine/types';
+import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
+import { validateInputs } from '../engine/validate';
+import { exampleInputs } from '../engine/example';
+import { serialiseProject, parseProject } from '../engine/project';
+import { fmt } from '../engine/record';
+import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
+import { InputsPanel } from './InputsPanel';
+import { PlanView, SectionView, MemberView, uColour } from './drawings';
+
+type Tab = 'plan' | 'section' | 'member' | 'report';
+
+function download(name: string, text: string, type: string) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+const safeName = (s: string) => (s || 'project').replace(/[^\w.-]+/g, '_').slice(0, 60);
+
+export function App() {
+  const [inp, setInp] = useState<ProjectInputs>(exampleInputs);
+  const [notes, setNotes] = useState('');
+  const [result, setResult] = useState<CalcResult>(() => runCalculation(exampleInputs()));
+  const [stale, setStale] = useState(false);
+  const [tab, setTab] = useState<Tab>('plan');
+  const [memberIx, setMemberIx] = useState(0);
+  const [colourByU, setColourByU] = useState(true);
+  const [loadErrors, setLoadErrors] = useState<string[]>([]);
+
+  const liveErrors = useMemo(() => validateInputs(inp), [inp]);
+  const update = (fn: (d: ProjectInputs) => void) => {
+    const d = structuredClone(inp);
+    fn(d);
+    setInp(d);
+    setStale(true);
+  };
+  const run = () => {
+    setResult(runCalculation(inp));
+    setStale(false);
+    setMemberIx(0);
+  };
+  const openFile = (file: File) => {
+    file.text().then((t) => {
+      const r = parseProject(t);
+      if (!r.ok) {
+        setLoadErrors(r.errors);
+        return;
+      }
+      setLoadErrors([]);
+      setInp(r.inputs);
+      setNotes(r.notes);
+      setResult(runCalculation(r.inputs));
+      setStale(false);
+    });
+  };
+
+  const r = result;
+  const valid = r.status === 'PASS' || r.status === 'FAIL';
+  const bannerClass =
+    r.status === 'INPUT ERROR' ? 'input' : r.status === 'CALCULATION INVALID' ? 'invalid' : r.status === 'FAIL' ? 'fail' : r.outsideValidatedRange ? 'warn' : 'pass';
+  const member = r.members[Math.min(memberIx, r.members.length - 1)];
+  const checkTypes = [...new Set(r.checks.map((c) => c.title))];
+
+  return (
+    <>
+      <div class="topbar">
+        <h1>Grillage Tool</h1>
+        <span class="tag">PRELIMINARY DESIGN TOOL – not for substantiation · v{ENGINE_VERSION}</span>
+        <button onClick={() => { setInp(exampleInputs()); setNotes(''); setStale(true); }}>Example</button>
+        <label class="btn">
+          Open…
+          <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) openFile(f); (e.target as HTMLInputElement).value = ''; }} />
+        </label>
+        <button onClick={() => download(`${safeName(inp.title)}.grillage.json`, serialiseProject(inp, notes), 'application/json')}>Save</button>
+        <button onClick={() => download(`${safeName(inp.title)}_report.html`, reportDocument(r), 'text/html')} disabled={stale} title={stale ? 'Run the calculation first' : ''}>Export report</button>
+        <button onClick={() => { setTab('report'); setTimeout(() => window.print(), 50); }} disabled={stale}>Print / PDF</button>
+        <button class="primary" onClick={run}>Run ▶</button>
+      </div>
+      {loadErrors.length > 0 && (
+        <div class="errbox" style={{ margin: '.8rem .8rem 0' }}>
+          <b>Project file not loaded</b> (nothing was changed):
+          <ul class="list">{loadErrors.map((e, i) => <li key={i}>{e}</li>)}</ul>
+          <button class="small-btn" onClick={() => setLoadErrors([])}>dismiss</button>
+        </div>
+      )}
+      <div class="layout">
+        <InputsPanel inp={inp} update={update} errors={liveErrors} />
+        <div class="card">
+          <div class="tabs">
+            {(['plan', 'section', 'member', 'report'] as Tab[]).map((t) => (
+              <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
+                {{ plan: 'Plan & load path', section: 'Cross-section', member: 'Member diagrams', report: 'Calculation report' }[t]}
+              </button>
+            ))}
+            {(tab === 'section' || tab === 'member') && r.members.length > 1 && (
+              <select style={{ marginLeft: 'auto' }} value={memberIx} onChange={(e) => setMemberIx(Number((e.target as HTMLSelectElement).value))}>
+                {r.members.map((m, i) => <option key={i} value={i}>{m.name}</option>)}
+              </select>
+            )}
+            {tab === 'plan' && (
+              <label style={{ marginLeft: 'auto', fontSize: '.8rem', alignSelf: 'center' }}>
+                <input type="checkbox" checked={colourByU} onChange={(e) => setColourByU((e.target as HTMLInputElement).checked)} /> colour by utilisation
+              </label>
+            )}
+          </div>
+          <div class="view">
+            {stale && <div class="hint noprint" style={{ marginBottom: '.5rem' }}>Inputs changed since the last run: results shown are for the previous inputs. Press Run.</div>}
+            {r.status === 'INPUT ERROR' ? (
+              <div class="errbox">
+                <b>INPUT ERROR</b>: no results are produced until these are fixed.
+                <ul class="list">{r.inputErrors.map((e, i) => <li key={i}><code>{e.field}</code>: {e.message}</li>)}</ul>
+              </div>
+            ) : tab === 'plan' ? (
+              <>
+                <PlanView r={r} colourByU={colourByU} />
+                <LoadPath r={r} />
+              </>
+            ) : tab === 'section' && member ? (
+              <SectionView m={member} />
+            ) : tab === 'member' && member ? (
+              <MemberView m={member} />
+            ) : tab === 'report' ? (
+              <div class="reportview">
+                <style>{REPORT_CSS}</style>
+                <div class="report" dangerouslySetInnerHTML={{ __html: reportBody(r, new Date()) }} />
+              </div>
+            ) : null}
+          </div>
+        </div>
+        <div class="card status">
+          <div class={`banner ${bannerClass}${stale ? ' stale' : ''}`}>{r.verdict}</div>
+          {r.governing && (
+            <div class="kv">
+              <span class="muted">Governing</span>
+              <span><b>{r.governing.title}</b> on {r.governing.target}</span>
+              <span>U = <b>{fmt(r.governing.U, 3)}</b> ({fmt(r.governing.demand, 3)} / {fmt(r.governing.capacity, 3)} {r.governing.unit})</span>
+            </div>
+          )}
+          {valid && (
+            <div style={{ display: 'grid', gap: '.3rem' }}>
+              <span class="muted" style={{ fontSize: '.8rem' }}>Highest utilisation by check</span>
+              {checkTypes.map((t) => {
+                const U = Math.max(...r.checks.filter((c) => c.title === t).map((c) => c.U));
+                return (
+                  <div class="bar" key={t}>
+                    <span>{t}</span>
+                    <span class="track">
+                      <span class="fill" style={{ width: `${Math.min(U, 1.5) / 1.5 * 100}%`, background: uColour(U) }} />
+                      <span class="lim" style={{ left: `${100 / 1.5}%` }} />
+                    </span>
+                    <span style={{ textAlign: 'right', color: U > 1 ? 'var(--fail)' : undefined }}>{fmt(U, 2)}</span>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+          {r.audits.length > 0 && (
+            <div class="kv">
+              <span class="muted">Audits</span>
+              <span>{r.audits.every((a) => a.pass) ? `✔ ${r.audits.length}/${r.audits.length} pass` : `✘ ${r.audits.filter((a) => !a.pass).length} failed: calculation invalid`}</span>
+            </div>
+          )}
+          {r.warnings.length > 0 && (
+            <div class="kv">
+              <span class="muted">Warnings</span>
+              <ul class="list">
+                {r.warnings.map((w, i) => (
+                  <li key={i}><b>{w.kind === 'applicability' ? '⚠' : 'ℹ'} {w.id}</b> {w.target}: {w.message}</li>
+                ))}
+              </ul>
+            </div>
+          )}
+          {valid && (
+            <div class="kv">
+              <span class="muted">Mass</span>
+              <span>{fmt(r.mass.total_kg, 3)} kg ({fmt(r.mass.perArea_kg_m2, 3)} kg/m²)</span>
+              <span class="muted">plate {fmt(r.mass.plate_kg, 3)} kg · stiffeners {fmt(r.mass.stiffeners_kg, 3)} kg</span>
+            </div>
+          )}
+          {r.sensitivity?.governing && (
+            <div class="kv">
+              <span class="muted">Sensitivity: b_e = s/2</span>
+              <span>{r.sensitivity.governing.title} on {r.sensitivity.governing.target}: U = {fmt(r.sensitivity.governing.U, 3)}</span>
+            </div>
+          )}
+          <label class="kv">
+            <span class="muted">Project notes (saved in the project file)</span>
+            <textarea rows={3} value={notes} onInput={(e) => setNotes((e.target as HTMLTextAreaElement).value)} />
+          </label>
+        </div>
+      </div>
+      <div class="footer">
+        Runs entirely in this browser; nothing is sent anywhere. Project files are saved to and opened from your own computer. Calculation basis and
+        verification: docs/proposal in the repository.
+      </div>
+    </>
+  );
+}
+
+function LoadPath({ r }: { r: CalcResult }) {
+  if (!(r.status === 'PASS' || r.status === 'FAIL' || r.status === 'CALCULATION INVALID')) return null;
+  const L = r.inputs.panel.span_mm;
+  const applied = r.p_MPa * r.inputs.panel.width_mm * L + r.inputs.memberLoads.reduce((a, ld) => a + (ld.kind === 'point' ? ld.P_N * ld.factor : ld.w_N_per_mm * ld.factor * (ld.x2_mm - ld.x1_mm)), 0);
+  const toStiff = r.members.reduce((a, m) => a + (m.sol.RA + m.sol.RB) * m.stiffeners.length, 0);
+  const strips = r.p_MPa * (r.edgeStrips_mm[0] + r.edgeStrips_mm[1]) * L;
+  const ends = r.members.reduce((a, m) => a + m.sol.RA * m.stiffeners.length, 0);
+  const aud = r.audits.find((a) => a.id === 'AUD-01');
+  return (
+    <div class="kv" style={{ marginTop: '.6rem' }}>
+      <b>Load path ledger</b>
+      <span>Applied (pressure × area + equipment): <b>{fmt(applied / 1000, 4)} kN</b></span>
+      <span>→ Stiffeners: {fmt(toStiff / 1000, 4)} kN → end supports A (bottom) {fmt(ends / 1000, 4)} kN, B (top) {fmt((toStiff - ends) / 1000, 4)} kN</span>
+      <span>→ Edge strips direct to side framing: {fmt(strips / 1000, 4)} kN</span>
+      <span>Closure: {aud ? (aud.pass ? `✔ residual ${aud.residual.toExponential(1)}` : '✘ fails') : '—'}</span>
+    </div>
+  );
+}

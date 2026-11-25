@@ -42,7 +42,23 @@ Grillage tool/
 3. Open a terminal in this folder, start Claude Code, and paste the prompt from
    `brief/claude_code_kickoff_prompt.md`.
 
-## Not included, deliberately
+## Application (Stage 1)
 
-No code, no package set-up and no technology choice. Those are for the design
-proposal, which you approve first.
+The tool is a single static HTML file with no server and no network access.
+
+| Task | Command (from this folder, Node LTS on PATH) |
+|---|---|
+| Install dependencies (once) | `npm install` |
+| Run the verification tests | `npm test` |
+| Develop with live reload | `npm run dev` |
+| Build the deliverable | `npm run build` → `dist/index.html` |
+
+`dist/index.html` can be opened directly from disk (double-click) or published
+on GitHub Pages; `.github/workflows/pages.yml` builds, tests and publishes on
+each push to `main` once the repository is on GitHub. Project files (`*.json`)
+are saved to and opened from your own computer and are never stored in the
+repository.
+
+Source layout: `src/engine/` (calculation, pure functions), `src/report/`
+(calculation report), `src/ui/` (interface), `tests/verification/`
+(benchmarks, IDs from `docs/proposal/03_verification_and_validation.md`).

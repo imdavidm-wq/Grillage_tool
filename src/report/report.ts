@@ -1,0 +1,230 @@
+// Calculation report (proposal 01 §14). A pure rendering of the CalcResult record:
+// nothing is recalculated here (V-R1). Output is a standalone HTML document that can be
+// saved and printed to PDF from the browser.
+
+import type { CalcResult } from '../engine/run';
+import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
+import { texToMathML, escapeHtml } from './mathml';
+
+/** Short source descriptions for the equation-register extract (02 §K). */
+export const EQ_REGISTER: Record<string, string> = {
+  'EQ-01': 'Composite area and centroid (first moment of area). MIT 2.080J Lecture 7 Eq. (7.66).',
+  'EQ-02': 'Parallel-axis theorem for I about the neutral axis.',
+  'EQ-03': 'Section modulus Z = I / distance to named fibre (σ = M c / I).',
+  'EQ-04': 'Shear area A_v = h_w t_w (convention; engineering idealisation).',
+  'EQ-05': 'Mass per length = ρ × area.',
+  'EQ-10': 'Effective breadth = full tributary breadth (idealisation).',
+  'EQ-11': 'Effective breadth = user value (user criterion).',
+  'EQ-12': 'Faulkner (1973) Part I Eq. (1), PDF p. 11; capped at b_e ≤ b (R-003).',
+  'EQ-13': 'Distance between zero-moment points from the uniform-load moment diagram (derived from Roark 7th Table 8.1 2d/2e).',
+  'EQ-14': 'Clarkson half-spacing, reported by Faulkner (1973) PDF p. 14.',
+  'EQ-16': 'Tributary line load w = p s (idealisation).',
+  'EQ-17': 'Roark 7th ed. Table 8.1 cases 1d/1e (point load), printed p. 190.',
+  'EQ-18': 'Roark 7th ed. Table 8.1 cases 2d/2e (distributed load), printed p. 193.',
+  'EQ-17/18': 'Roark 7th ed. Table 8.1 general expressions, printed p. 189.',
+  'EQ-19': 'Superposition; patch = case 2(a = x1) − case 2(a = x2).',
+  'EQ-25': 'Statics: reactions from vertical equilibrium.',
+  'EQ-35': 'Roark 7th ed. Table 11.4 case 1a (all edges simply supported), printed p. 502.',
+  'EQ-36': 'Roark 7th ed. Table 11.4 case 8a (all edges fixed), printed p. 508.',
+  'EQ-37': 'Linear interpolation of tabulated plate coefficients (numerical method).',
+  'EQ-40': 'Bending stress σ = M / Z at named fibre.',
+  'EQ-41': 'Average web shear τ = V / A_v (idealisation).',
+  'EQ-42': 'Allowable stresses: user-defined factors × σy; τ via σy/√3.',
+  'EQ-43': 'Deflection limits L/n and b/n (user-defined).',
+  'EQ-N1': 'Extremes evaluated analytically at breakpoints and zero-shear / zero-slope points.',
+  'EQ-N4': 'Unit conversion at the input boundary.',
+};
+
+const ASSUMPTIONS_STAGE1: [string, string][] = [
+  ['P-01', 'Linear elastic, small displacement, static.'],
+  ['P-02', 'Euler–Bernoulli members; shear deformation neglected.'],
+  ['P-03', 'Attached plating acts over b_e; one prismatic section per member.'],
+  ['P-04', 'Pressure reaches stiffeners by tributary strips; outer strips deliver half to the boundary.'],
+  ['P-09', 'Supporting boundaries are rigid; end condition as selected (SS or fixed).'],
+  ['P-10', 'Plate panel edges as selected (default clamped at stiffener lines).'],
+  ['P-11', 'Span = centre-to-centre of supports; brackets not modelled.'],
+  ['P-12', 'Effective breadth by the selected method, capped at b_e ≤ b.'],
+  ['P-13', 'σ = M/Z at named fibres; τ = V/(h_w t_w).'],
+  ['P-14', 'Equipment amplification factors are user-defined and applied once.'],
+  ['P-15', 'Allowables are user-defined; no design standard is claimed.'],
+  ['—', 'Equipment loads act on the named stiffener, in the same direction as the pressure; local plating under equipment is not checked.'],
+];
+
+export function unitHtml(u: string): string {
+  return escapeHtml(u).replace(/\^2/g, '²').replace(/\^3/g, '³').replace(/\^4/g, '⁴');
+}
+
+export function hashString(s: string): string {
+  // FNV-1a 32-bit: identifies the exact input set in the report header (not a security hash).
+  let h = 0x811c9dc5;
+  for (let i = 0; i < s.length; i++) {
+    h ^= s.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return (h >>> 0).toString(16).padStart(8, '0');
+}
+
+function stepHtml(st: Step, n: string): string {
+  const cat = `<span class="cat cat-${st.category}">${st.category}</span>`;
+  const ref = st.ref ? ` · ${escapeHtml(st.ref)}` : '';
+  const parts: string[] = [`<div class="step"><div class="step-h"><b>${n} ${escapeHtml(st.title)}</b> ${cat}<span class="ref">${ref}</span></div>`];
+  if (st.source) parts.push(`<div class="src">Source: ${escapeHtml(st.source)}</div>`);
+  if (st.symbolic) parts.push(`<div class="eq">${texToMathML(st.symbolic)}</div>`);
+  if (st.substituted) parts.push(`<div class="eq">${texToMathML(st.substituted)}</div>`);
+  if (st.result)
+    parts.push(`<div class="res">= <b>${escapeHtml(fmt(st.result.value))}</b> ${unitHtml(st.result.unit)}</div>`);
+  if (st.note) parts.push(`<div class="note">${escapeHtml(st.note)}</div>`);
+  parts.push('</div>');
+  return parts.join('');
+}
+
+export function reportBody(r: CalcResult, generatedAt: Date): string {
+  const inp = r.inputs;
+  const inputHash = hashString(JSON.stringify(inp));
+  const statusClass =
+    r.status === 'PASS' ? (r.outsideValidatedRange ? 'warn' : 'pass') : r.status === 'FAIL' ? 'fail' : 'invalid';
+  const h: string[] = [];
+  h.push(`<header class="rpt-head">
+<h1>${escapeHtml(inp.title || 'Untitled')}</h1>
+<p class="disclaimer">PRELIMINARY DESIGN TOOL — concept-design exploration only. Not a substitute for finite-element analysis or design substantiation. No compliance with any design standard is claimed.</p>
+<table class="meta"><tr><td>Tool / engine version</td><td>${escapeHtml(r.engineVersion)}</td><td>Generated</td><td>${escapeHtml(generatedAt.toISOString())}</td></tr>
+<tr><td>Structure type</td><td>Minor bulkhead (one level)</td><td>Input hash</td><td><code>${inputHash}</code></td></tr>
+<tr><td>Prepared by</td><td class="blank"></td><td>Checked by</td><td class="blank"></td></tr></table>
+<div class="banner ${statusClass}">${escapeHtml(r.verdict)}</div>
+</header>`);
+
+  if (r.status === 'INPUT ERROR') {
+    h.push('<h2>Input errors</h2><ul>');
+    for (const e of r.inputErrors) h.push(`<li><code>${escapeHtml(e.field)}</code>: ${escapeHtml(e.message)}</li>`);
+    h.push('</ul>');
+    return h.join('\n');
+  }
+
+  // 1 Summary
+  h.push('<h2>1 Summary</h2>');
+  if (r.governing)
+    h.push(
+      `<p>Governing check: <b>${escapeHtml(r.governing.title)}</b> on <b>${escapeHtml(r.governing.target)}</b>, utilisation <b>${fmt(r.governing.U, 3)}</b>.</p>`,
+    );
+  if (r.status === 'CALCULATION INVALID')
+    h.push('<p class="invalid-text">One or more audit checks failed (section 6). No PASS/FAIL verdict is given.</p>');
+  h.push(
+    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
+  );
+
+  // 2 Inputs
+  h.push('<h2>2 Inputs (all USER values; no defaults in Stage 1)</h2><table class="grid">');
+  const st = inp.stiffeners;
+  const sec = st.section;
+  const secTxt =
+    sec.type === 'T'
+      ? `T: web ${sec.hw_mm} × ${sec.tw_mm} mm, flange ${sec.bf_mm} × ${sec.tf_mm} mm`
+      : `Flat bar ${sec.h_mm} × ${sec.t_mm} mm`;
+  const rows: [string, string][] = [
+    ['Panel width × stiffener span', `${inp.panel.width_mm} × ${inp.panel.span_mm} mm`],
+    ['Plate thickness; panel edge condition', `${inp.plate.t_mm} mm; ${inp.plate.edgeCondition === 'clamped' ? 'clamped (P-10)' : 'simply supported'}`],
+    ['Material', `E = ${inp.material.E_MPa} MPa, ν = ${inp.material.nu}, ρ = ${inp.material.rho_kg_m3} kg/m³, σy = ${inp.material.sigmaY_MPa} MPa`],
+    ['Pressure', `${inp.pressure.value} ${inp.pressure.unit}, acting on the ${inp.pressure.side === 'plate' ? 'plated' : 'stiffener'} side`],
+    ['Stiffeners', `spacing ${st.spacing_mm} mm, ${st.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends, ${secTxt}`],
+    ['Effective breadth method', { full: 'Full tributary breadth (EQ-10)', user: `User value ${st.effectiveBreadth.user_mm} mm (EQ-11)`, faulkner: 'Faulkner (1973) Eq. (1), capped at b (EQ-12)' }[st.effectiveBreadth.method]],
+  ];
+  for (const [k, v] of rows) h.push(`<tr><th>${escapeHtml(k)}</th><td>${escapeHtml(v)}</td></tr>`);
+  for (const ld of inp.memberLoads) {
+    const d =
+      ld.kind === 'point'
+        ? `Point ${ld.P_N} N at x = ${ld.x_mm} mm × factor ${ld.factor}`
+        : `Patch ${ld.w_N_per_mm} N/mm from ${ld.x1_mm} to ${ld.x2_mm} mm × factor ${ld.factor}`;
+    h.push(`<tr><th>Equipment on stiffener ${ld.stiffener}${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(d)}</td></tr>`);
+  }
+  const c = inp.criteria;
+  h.push(
+    `<tr><th>Acceptance criteria <span class="cat cat-USR">USER-DEFINED</span></th><td>σ_allow = ${c.fBending}·σy (members), ${c.fPlate}·σy (plate); τ_allow = ${c.fShear}·σy/√3; member δ ≤ L/${c.memberDeflectionRatio}${c.plateDeflectionRatio !== null ? `; plate δ ≤ b/${c.plateDeflectionRatio}` : '; plate deflection not checked'}</td></tr>`,
+  );
+  h.push('</table>');
+
+  // 3 Assumptions
+  h.push('<h2>3 Active assumptions and idealisations</h2><table class="grid">');
+  for (const [id, t] of ASSUMPTIONS_STAGE1) h.push(`<tr><th>${id}</th><td>${escapeHtml(t)}</td></tr>`);
+  h.push('</table><p class="small">Evidence categories: ' + Object.entries(CATEGORY_LABEL).map(([k, v]) => `<span class="cat cat-${k}">${k}</span> ${escapeHtml(v)}`).join(' · ') + '</p>');
+
+  // 4 Calculations
+  h.push('<h2>4 Calculations</h2>');
+  r.groups.forEach((g, gi) => {
+    h.push(`<h3>4.${gi + 1} ${escapeHtml(g.title)}</h3>`);
+    g.steps.forEach((s, si) => h.push(stepHtml(s, `4.${gi + 1}.${si + 1}`)));
+  });
+
+  // 5 Checks
+  h.push('<h2>5 Checks</h2>');
+  if (r.status === 'CALCULATION INVALID') h.push('<p class="invalid-text">Not evaluated as PASS/FAIL: the calculation is invalid.</p>');
+  h.push('<table class="grid"><tr><th>Element</th><th>Check</th><th>Demand</th><th>Capacity</th><th>U</th><th>Ref.</th></tr>');
+  for (const ck of r.checks) {
+    const gov = r.governing && ck === r.governing ? ' class="gov"' : '';
+    h.push(
+      `<tr${gov}><td>${escapeHtml(ck.target)}</td><td>${escapeHtml(ck.title)}</td><td>${fmt(ck.demand)} ${unitHtml(ck.unit)}</td><td>${fmt(ck.capacity)} ${unitHtml(ck.unit)}</td><td>${fmt(ck.U, 3)}</td><td>${escapeHtml(ck.ref)}</td></tr>`,
+    );
+  }
+  h.push('</table>');
+  if (r.sensitivity?.governing)
+    h.push(
+      `<p><b>Sensitivity (effective breadth):</b> ${escapeHtml(r.sensitivity.title)} — governing member check becomes ${escapeHtml(r.sensitivity.governing.title)} on ${escapeHtml(r.sensitivity.governing.target)}, U = ${fmt(r.sensitivity.governing.U, 3)}.</p>`,
+    );
+
+  // 6 Audits
+  h.push('<h2>6 Audit checks (run on every calculation)</h2><table class="grid"><tr><th>ID</th><th>Audit</th><th>Residual</th><th>Tolerance</th><th>Result</th></tr>');
+  for (const a of r.audits)
+    h.push(
+      `<tr${a.pass ? '' : ' class="fail-row"'}><td>${a.id}</td><td>${escapeHtml(a.title)}</td><td>${a.residual.toExponential(2)}</td><td>${a.tolerance.toExponential(0)}</td><td>${a.pass ? '✔ pass' : '✘ FAIL'}</td></tr>`,
+    );
+  h.push('</table>');
+
+  // 7 Warnings
+  h.push('<h2>7 Warnings</h2>');
+  if (r.warnings.length === 0) h.push('<p>None.</p>');
+  else {
+    h.push('<table class="grid"><tr><th>ID</th><th>Kind</th><th>Element</th><th>Message</th></tr>');
+    for (const w of r.warnings)
+      h.push(
+        `<tr><td>${w.id}</td><td>${w.kind === 'applicability' ? 'Applicability (qualifies verdict)' : 'Informational'}</td><td>${escapeHtml(w.target)}</td><td>${escapeHtml(w.message)}</td></tr>`,
+      );
+    h.push('</table>');
+  }
+
+  // 8 Register extract
+  const used = new Set<string>();
+  for (const g of r.groups) for (const s of g.steps) if (s.ref) s.ref.split(/[/,]/).forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
+  for (const ck of r.checks) ck.ref.split('/').forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
+  h.push('<h2>8 Equation register extract</h2><table class="grid">');
+  for (const id of [...used].sort()) if (EQ_REGISTER[id]) h.push(`<tr><th>${id}</th><td>${escapeHtml(EQ_REGISTER[id]!)}</td></tr>`);
+  h.push('</table><p class="small">Full register: docs/proposal/02_calculation_basis.md.</p>');
+
+  // Appendix
+  h.push(`<h2>Appendix A: input file</h2><pre class="json">${escapeHtml(JSON.stringify(inp, null, 2))}</pre>`);
+  return h.join('\n');
+}
+
+export const REPORT_CSS = `
+.report{font-family:"Segoe UI",system-ui,sans-serif;color:#111;max-width:60rem;margin:0 auto;padding:1rem;line-height:1.45;background:#fff}
+.report h1{font-size:1.5rem;margin:.2rem 0}.report h2{font-size:1.15rem;border-bottom:1px solid #999;margin-top:1.6rem}
+.report h3{font-size:1rem;margin-top:1.2rem}.report table{border-collapse:collapse;width:100%;margin:.4rem 0}
+.report .grid th,.report .grid td,.report .meta td{border:1px solid #bbb;padding:.25rem .4rem;text-align:left;vertical-align:top;font-size:.88rem}
+.report .grid th{background:#f2f2f2;width:auto}.report .meta td.blank{min-width:10rem}
+.report .disclaimer{font-size:.85rem;border:1px solid #999;padding:.4rem;background:#fafafa}
+.report .banner{font-size:1.3rem;font-weight:700;padding:.5rem .8rem;margin:.6rem 0;border:2px solid}
+.report .banner.pass{border-color:#1a7f37;color:#1a7f37}.report .banner.fail{border-color:#b42318;color:#b42318}
+.report .banner.warn{border-color:#9a6700;color:#9a6700}.report .banner.invalid{border-color:#555;color:#fff;background:#555}
+.report .step{border-left:3px solid #ccc;padding:.2rem .6rem;margin:.6rem 0;break-inside:avoid}
+.report .step-h{font-size:.92rem}.report .src,.report .note,.report .small{font-size:.8rem;color:#444}
+.report .eq{margin:.15rem 0 .15rem 1rem;font-size:1.05rem}.report .res{margin-left:1rem}
+.report .cat{display:inline-block;font-size:.7rem;font-weight:700;border:1px solid;border-radius:3px;padding:0 .3rem;margin-left:.3rem}
+.report .cat-REF{color:#1f4e9e}.report .cat-DER{color:#5b3e96}.report .cat-IDL{color:#9a6700}.report .cat-USR{color:#0b6b5e}.report .cat-NUM{color:#555}
+.report .ref{font-size:.8rem;color:#444}.report tr.gov td{font-weight:700;background:#fff4d6}.report tr.fail-row td{background:#fde2e1}
+.report .invalid-text{color:#b42318;font-weight:600}.report pre.json{font-size:.75rem;background:#f6f6f6;padding:.5rem;overflow:auto;white-space:pre-wrap}
+`;
+
+export function reportDocument(r: CalcResult, generatedAt = new Date()): string {
+  return `<!doctype html><html lang="en-GB"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; img-src data:">
+<title>Calculation report – ${escapeHtml(r.inputs.title || 'Grillage Tool')}</title><style>${REPORT_CSS}@media print{.report{max-width:none;padding:0}}</style></head>
+<body><main class="report">${reportBody(r, generatedAt)}</main></body></html>`;
+}

@@ -1,0 +1,90 @@
+// Project file save/load (Addendum B item 2; proposal 04 §2).
+// Human-readable JSON with a format tag and schema version; validated on load;
+// nothing is loaded partially. Older schema versions are migrated by explicit functions.
+
+import type { ProjectInputs } from './types';
+import { validateInputs } from './validate';
+import { ENGINE_VERSION } from './run';
+
+export const PROJECT_FORMAT = 'grillage-tool-project';
+export const SCHEMA_VERSION = 1;
+
+export interface ProjectFile {
+  format: typeof PROJECT_FORMAT;
+  schemaVersion: number;
+  savedWith: string;
+  savedAt: string;
+  inputs: ProjectInputs;
+  notes?: string;
+}
+
+export function serialiseProject(inputs: ProjectInputs, notes = '', now = new Date()): string {
+  const file: ProjectFile = {
+    format: PROJECT_FORMAT,
+    schemaVersion: SCHEMA_VERSION,
+    savedWith: ENGINE_VERSION,
+    savedAt: now.toISOString(),
+    inputs,
+    notes,
+  };
+  return JSON.stringify(file, null, 2) + '\n';
+}
+
+export type LoadResult =
+  | { ok: true; inputs: ProjectInputs; notes: string; migratedFrom: number | null }
+  | { ok: false; errors: string[] };
+
+/** Migrations: key = version migrated FROM. None exist yet (schema v1 is the first). */
+const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {};
+
+export function parseProject(text: string): LoadResult {
+  let raw: unknown;
+  try {
+    raw = JSON.parse(text);
+  } catch (e) {
+    return { ok: false, errors: [`Not valid JSON: ${(e as Error).message}`] };
+  }
+  if (typeof raw !== 'object' || raw === null) return { ok: false, errors: ['File is not a JSON object.'] };
+  const f = raw as Record<string, unknown>;
+  if (f.format !== PROJECT_FORMAT)
+    return { ok: false, errors: [`Not a Grillage Tool project file (format tag "${String(f.format)}").`] };
+  const ver = f.schemaVersion;
+  if (typeof ver !== 'number' || !Number.isInteger(ver) || ver < 1)
+    return { ok: false, errors: ['Missing or invalid schemaVersion.'] };
+  if (ver > SCHEMA_VERSION)
+    return {
+      ok: false,
+      errors: [`File uses schema version ${ver}, newer than this application understands (${SCHEMA_VERSION}). Use a newer version of the tool.`],
+    };
+  let inputs: unknown = f.inputs;
+  let migratedFrom: number | null = null;
+  for (let v = ver; v < SCHEMA_VERSION; v++) {
+    const m = MIGRATIONS[v];
+    if (!m) return { ok: false, errors: [`No migration available from schema version ${v}.`] };
+    inputs = m(inputs);
+    migratedFrom = ver;
+  }
+  const shapeErrors = checkShape(inputs);
+  if (shapeErrors.length) return { ok: false, errors: shapeErrors };
+  const inp = inputs as ProjectInputs;
+  const valErrors = validateInputs(inp);
+  if (valErrors.length) return { ok: false, errors: valErrors.map((e) => `${e.field}: ${e.message}`) };
+  return { ok: true, inputs: inp, notes: typeof f.notes === 'string' ? f.notes : '', migratedFrom };
+}
+
+/** Structural check before value validation, so that missing objects give clear messages. */
+function checkShape(x: unknown): string[] {
+  const errs: string[] = [];
+  const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
+  if (!isObj(x)) return ['inputs: missing or not an object.'];
+  if (x.structureType !== 'minorBulkhead') errs.push('inputs.structureType: must be "minorBulkhead" in schema version 1.');
+  for (const k of ['panel', 'plate', 'material', 'pressure', 'stiffeners', 'criteria'])
+    if (!isObj(x[k])) errs.push(`inputs.${k}: missing or not an object.`);
+  if (!Array.isArray(x.memberLoads)) errs.push('inputs.memberLoads: missing or not a list.');
+  if (isObj(x.stiffeners)) {
+    if (!isObj(x.stiffeners.section)) errs.push('inputs.stiffeners.section: missing or not an object.');
+    if (!isObj(x.stiffeners.effectiveBreadth)) errs.push('inputs.stiffeners.effectiveBreadth: missing or not an object.');
+  }
+  if (typeof x.title !== 'string') errs.push('inputs.title: must be text.');
+  return errs;
+}
