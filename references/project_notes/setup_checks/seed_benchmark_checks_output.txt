@@ -1,0 +1,97 @@
+# Output of seed_benchmark_checks.py, run 2026-11-25 (Python 3, numpy 2.5.3, scipy 1.18.1)
+# FE reactions are printed with the solver's sign convention (negative = upward support reaction).
+
+==============================================================================
+B2/B3  UDL beam: w = 60 N/mm, L = 2000 mm, EI = E*1.0e7
+==============================================================================
+SS closed form: {'R': 60000.0, 'Mmax': 30000000.0, 'dmax': 6.25}
+SS FE: R_left = -60000.0002 N, R_right = -59999.9998 N, sum = -120000.0000 (applied 120000.0)
+SS FE: max deflection = 6.250000 mm
+FF closed form: {'R': 60000.0, 'Mend': 20000000.0, 'Mmid': 10000000.0, 'dmax': 1.25}
+FF FE: R_left = -60000.0000 N, R_right = -59999.9999 N, sum = -119999.9999 (applied 120000.0)
+FF FE: max deflection = 1.250000 mm
+FF FE: fixed-end moment (left) = -20000000.0 N.mm
+
+==============================================================================
+B4  Fixed-fixed beam, off-centre point load (Roark Table 8.1 case 1d form)
+==============================================================================
+  closed form RA                 = 8437.500000
+  closed form RB                 = 1562.500000
+  closed form MA                 = -2812500.000000
+  closed form MB                 = -937500.000000
+  closed form M_load             = 1406250.000000
+  closed form d_load             = 0.087891
+  closed form d_max              = 0.112500
+  closed form x_dmax_from_left   = 800.000000
+  FE R_A = -8437.4999, R_B = -1562.4999, sum = -9999.9999
+  FE M_A (reaction moment) = -2812499.97, M_B = 937499.98
+  FE deflection under load = 0.087891 mm
+  FE max deflection = 0.112500 mm at x = 800.0 mm
+  M under load from FE reactions = -1406250.0 N.mm
+
+==============================================================================
+B5  Simply supported beam, off-centre point load (statically determinate)
+==============================================================================
+  closed form R_A = Pb/L = 7500.0, R_B = Pa/L = 2500.0, M = Pab/L = 3750000.0
+  closed form d_load = P a^2 b^2/(3EIL) = 0.468750 mm
+  FE R_A = -7500.0001, R_B = -2499.9996, d_load = 0.468750
+
+==============================================================================
+B6  Composite T: plate 600x10, web 200x8, flange 80x12 (datum: plate outer face)
+==============================================================================
+  A = 8560.0 mm2, ybar = 48.2897 mm, I_own = 5394853.3, sum A d^2 = 44338721.5, I_NA = 49733574.8 mm4
+  Z_plate (outer face) = I/ybar = 1029899.8 mm3;  Z_flange (top) = I/(H-ybar) = 286301.9 mm3
+  web area h_w*t_w = 1600.0 mm2; mass per metre (rho 7850) incl plate = 67.196 kg/m, stiffener only = 20.096 kg/m
+  strip integration: A = 8559.995, ybar = 48.28976, I = 49733581.6
+
+==============================================================================
+B7  Simply supported rectangular plate, uniform pressure: Navier double series
+==============================================================================
+  a/b=1.0: w = 0.004062 q b^4/D  -> Roark alpha = w*12(1-nu^2) = 0.0444 ; M_short-dir = 0.04789 q b^2 -> Roark beta = 6M = 0.2873
+  a/b=2.0: w = 0.010129 q b^4/D  -> Roark alpha = w*12(1-nu^2) = 0.1106 ; M_short-dir = 0.10168 q b^2 -> Roark beta = 6M = 0.6101
+
+==============================================================================
+B8  Clamped rectangular plate, uniform pressure: finite-difference biharmonic
+==============================================================================
+  a/b=1.0  nb=40: [ 0.001272  0.022928 -0.051165]  nb=80: [ 0.001267  0.022911 -0.051292]
+           extrapolated: w = 0.001265 q b^4/D (alpha = 0.0138), M_centre = 0.02291 (beta2 = 0.1374), M_edge = -0.05133 (beta1 = 0.3080)
+  a/b=2.0  nb=40: [ 0.002545  0.041197 -0.08279 ]  nb=80: [ 0.002536  0.041166 -0.082847]
+           extrapolated: w = 0.002533 q b^4/D (alpha = 0.0277), M_centre = 0.04116 (beta2 = 0.2469), M_edge = -0.08287 (beta1 = 0.4972)
+
+==============================================================================
+B9  Two simply supported beams crossing at mid-spans, point load at intersection
+==============================================================================
+  P1 = 7714.2857 N (= 27/35 P = 7714.2857), P2 = 2285.7143 N (= 8/35 P = 2285.7143)
+  delta1 = 0.642857 mm, delta2 = 0.642857 mm
+  FE flexibilities f1 = 8.333333e-05, f2 = 2.812500e-04 mm/N -> P1 = 7714.2857 N
+
+==============================================================================
+B10 Rankine-Grashof style UDL split (the brief's eta formula) - idealisation test
+==============================================================================
+  C1=0.01302 C2=0.01302: eta1 = 0.835052, eta2 = 0.164948, sum = 1.0, delta1 = 5.219072, delta2 = 5.219072 mm
+  C1=0.01302 C2=0.00260: eta1 = 0.503106, eta2 = 0.496894, sum = 1.0, delta1 = 3.144410, delta2 = 3.144410 mm
+  (equal I, s, both SS: eta1 = L2^4/(L1^4+L2^4) = 0.835052)
+
+==============================================================================
+B11 Chord of circular boundary: c = 2 sqrt(R^2 - d^2), R = 3500 mm
+==============================================================================
+  d =    0.0 -> c = 7000.0000 mm
+  d = 1500.0 -> c = 6324.5553 mm
+  d = 3000.0 -> c = 3605.5513 mm
+  d = 3500.0 -> c = 0.0000 mm
+
+==============================================================================
+B12 Two-level load path equilibrium (minor bulkhead with one horizontal girder)
+==============================================================================
+  applied p*A = 600000.0 N
+  stiffener line load 50.0 N/mm, end reaction 25000.0 N; girder receives 50000.0 N per stiffener
+  girder end reactions 125000.0 + 125000.0; bottom boundary 125000.0; top boundary 125000.0; side strips 100000.0
+  sum of boundary reactions = 600000.0 N
+  girder mid-span moment = 112500000.0 N.mm
+
+==============================================================================
+B13 Effective breadth expression read from Faulkner (1973) Part I Eq.(1)
+==============================================================================
+  b = 600, C_L = 2000: b_e/b = 1.1/(1+2(b/C_L)^2) = 0.9322 -> min(1, .) = 0.9322
+  b = 600, C_L = 1000: b_e/b = 1.1/(1+2(b/C_L)^2) = 0.6395 -> min(1, .) = 0.6395
+  b = 600, C_L = 1800: b_e/b = 1.1/(1+2(b/C_L)^2) = 0.9000 -> min(1, .) = 0.9000

@@ -1,0 +1,13 @@
+# Licensed textbooks: local reference only, never commit (see CLAUDE.md, Data handling)
+references/core_mechanics/Roark*.pdf
+references/core_mechanics/Timoshenko*.pdf
+references/core_mechanics/strength-of-materials*.pdf
+references/ship_structures/Hughes*.pdf
+references/ship_structures/Paik*.pdf
+references/core_mechanics/Megson*.pdf
+
+# Build and tooling output
+node_modules/
+dist/
+coverage/
+*.log

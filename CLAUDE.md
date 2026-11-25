@@ -1,0 +1,77 @@
+# Project: Preliminary Stiffened-Panel / Grillage Assessment Tool
+
+A local engineering calculator for preliminary structural design of stiffened
+plate and grillage structures in submarines (major bulkheads, decks, minor
+bulkheads) under local lateral loads. It is a concept-design exploration tool,
+not a substitute for FE analysis or detailed design substantiation.
+
+**The authoritative requirements are in `brief/design_brief.md`. Read it in full
+before doing anything else.** `brief/earlier_prescriptive_spec_v0.md` is an
+older, superseded draft, kept for context only.
+
+## Current status
+
+- Phase 0 proposal reviewed 2026-11-25 (`docs/proposal/`). Decisions are in
+  the `00_summary.md` decision log: b_e capped at s; validation band ±5%;
+  other recommendations adopted. Next: Stage 1 (verified one-way core),
+  starting once Node LTS installation and git initialisation are confirmed.
+  Update this line when the phase changes.
+
+## Folder map
+
+| Path | What it is |
+|---|---|
+| `brief/` | Design brief (authoritative), superseded v0 spec, kickoff prompt |
+| `references/reference_register.md` | Library of sources: what is present, what is missing, where to look (tables, PDF pages) |
+| `references/core_mechanics/`, `references/ship_structures/` | Reference PDFs. Open-access items were downloaded at set-up. Licensed textbooks (Roark, Timoshenko & Woinowsky-Krieger, Hughes, etc.) are added by David and **may not be present**; check before relying on them |
+| `references/_index/*.txt` | Machine-extracted text of the PDFs with `=== PDF page N ===` markers. Use it to **search**, then read the actual PDF pages before citing. Extraction quality on scanned documents is imperfect |
+| `references/project_notes/` | Calculation philosophy, assumptions log, seed verification cases, terminology, set-up research notes |
+| `references/project_notes/setup_checks/` | Set-up evidence: the script and output that independently checked the seed benchmark values. Not application code; never import it |
+
+## Standing rules (from the brief, condensed; the brief governs)
+
+1. **Evidence categories.** Every equation is one of: *Referenced equation*,
+   *Derived equation* (show the derivation), *Engineering idealisation*,
+   *User-defined criterion*, or *Software/numerical method*. Never present an
+   idealisation as if a reference states it.
+2. **Citations must be checked.** Do not quote a table, equation or page number
+   from memory as if it were verified. If the source PDF is not in the folder,
+   mark the citation `TO CONFIRM` and say which document and edition is needed.
+   Say whether a page number is the *PDF page* or the *printed page*.
+3. **Equilibrium is a hard gate.** A calculation that fails an equilibrium,
+   compatibility or numerical audit is reported as **CALCULATION INVALID**,
+   never PASS or FAIL.
+4. **Verification ≠ validation.** Passing tests shows the equations are solved
+   correctly. It does not show the idealisation fits the physical structure.
+   Keep the two separate in code, tests and reports.
+5. **Benchmarks are not adjusted to fit the code.** If results disagree with a
+   benchmark, find out whether the implementation, the benchmark, the units, the
+   assumptions or the idealisation is at fault, and record the resolution in
+   `references/project_notes/verification_cases.md`.
+6. **No silent choices.** Effective breadth method, boundary conditions, shear
+   area convention, section datum, etc. are explicit, selectable where
+   sensible, and shown in the calculation report.
+7. **No invented compliance.** Do not claim conformity with any design standard.
+   Generic placeholders (allowable factors, deflection limits) are labelled as
+   placeholders or user-defined criteria.
+8. **Optimisation never changes the acceptance calculation.** It only searches
+   the design space; the verified engine decides feasibility.
+
+## Data handling
+
+- This repository must stay **generic and unclassified**. Do not add real vessel
+  data: scantlings, design pressures, drawings or programme information. Example
+  and test inputs must be invented, round-number cases.
+- Do not add personal contact details to any file.
+- Licensed textbook PDFs are for local reference only. Do not reproduce long
+  passages from them in project files; cite location and paraphrase.
+
+## Environment notes (observed at set-up)
+
+- David's machine is Windows; the folder sits under `Documents\Grillage tool`.
+  Whether Node.js or Python is installed on the Windows host was **not**
+  verified at set-up. Check before committing to a stack.
+- The intended end use includes offline, secure engineering environments: no
+  runtime dependence on internet services or CDNs.
+- No git repository has been initialised yet. Initialising one before writing
+  code is recommended so every stage is reviewable.
