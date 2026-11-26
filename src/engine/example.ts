@@ -1,12 +1,12 @@
-// Invented, round-number example (generic and unclassified; Addendum B item 3).
-// Not a default: material and criteria values are illustrative only.
+// Invented, round-number examples (generic and unclassified; Addendum B item 3).
+// Not defaults: material and criteria values are illustrative only.
 import type { ProjectInputs } from './types';
 
 export function exampleInputs(): ProjectInputs {
   return {
     structureType: 'minorBulkhead',
     title: 'Example minor bulkhead (invented data)',
-    panel: { width_mm: 3000, span_mm: 2000 },
+    boundary: { shape: 'rectangle', width_mm: 3000, span_mm: 2000 },
     plate: { t_mm: 8, edgeCondition: 'clamped' },
     material: { E_MPa: 200_000, nu: 0.3, rho_kg_m3: 7850, sigmaY_MPa: 355 },
     pressure: { value: 50, unit: 'kPa', side: 'plate' },
@@ -19,6 +19,8 @@ export function exampleInputs(): ProjectInputs {
     memberLoads: [{ kind: 'point', stiffener: 3, P_N: 5000, x_mm: 800, factor: 1.5, label: 'Equipment bracket' }],
     girders: null,
     girderLoads: [],
+    transverses: null,
+    plateSpansTo: 'stiffeners',
     plateLoads: [],
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
@@ -39,5 +41,56 @@ export function exampleWithGirder(): ProjectInputs {
   };
   e.girderLoads = [];
   e.plateLoads = [];
+  return e;
+}
+
+/** Invented major bulkhead (R = 3500 mm, as in seed case B11): vertical stiffeners on two
+ *  horizontal primary girders, all ending at the hull. Round numbers; not a real design. */
+export function exampleMajorBulkhead(): ProjectInputs {
+  return {
+    structureType: 'majorBulkhead',
+    title: 'Example major bulkhead (invented data)',
+    boundary: { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true },
+    plate: { t_mm: 12, edgeCondition: 'clamped' },
+    material: { E_MPa: 200_000, nu: 0.3, rho_kg_m3: 7850, sigmaY_MPa: 355 },
+    pressure: { value: 100, unit: 'kPa', side: 'plate' },
+    stiffeners: {
+      spacing_mm: 600,
+      endCondition: 'SS',
+      section: { type: 'T', hw_mm: 200, tw_mm: 10, bf_mm: 100, tf_mm: 15 },
+      effectiveBreadth: { method: 'faulkner' },
+    },
+    memberLoads: [],
+    girders: {
+      positions_mm: [-1200, 1200],
+      endCondition: 'SS',
+      section: { type: 'T', hw_mm: 600, tw_mm: 15, bf_mm: 250, tf_mm: 25 },
+      effectiveBreadth: { method: 'faulkner' },
+      stiffenerConnection: 'continuous',
+    },
+    girderLoads: [],
+    transverses: null,
+    plateSpansTo: 'stiffeners',
+    plateLoads: [],
+    criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
+  };
+}
+
+/** Invented three-level major bulkhead: plating spans to closely spaced transverse stiffeners,
+ *  which are carried by vertical stiffeners, which are carried by two primary girders, all
+ *  ending at the hull. Round numbers; not a real design. */
+export function exampleMajorBulkheadThreeLevel(): ProjectInputs {
+  const e = exampleMajorBulkhead();
+  e.title = 'Example major bulkhead, three levels (invented data)';
+  e.stiffeners.spacing_mm = 900;
+  e.stiffeners.section = { type: 'T', hw_mm: 300, tw_mm: 12, bf_mm: 120, tf_mm: 18 };
+  e.transverses = {
+    spacing_mm: 600,
+    endCondition: 'SS',
+    section: { type: 'T', hw_mm: 120, tw_mm: 8, bf_mm: 60, tf_mm: 10 },
+    effectiveBreadth: { method: 'faulkner' },
+    connection: 'continuous',
+  };
+  e.plateSpansTo = 'transverses';
   return e;
 }

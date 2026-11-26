@@ -1,6 +1,7 @@
 // 2D engineering drawings as inline SVG, generated only from the calculation record (01 §13).
 import type { CalcResult, MemberResult } from '../engine/run';
 import { fmt } from '../engine/record';
+import { planPoint, type MemberLine } from '../engine/geometry';
 
 /** Sequential ramp for U ≤ 1 (grey → blue), red above 1. Numeric labels always accompany colour. */
 export function uColour(U: number): string {
@@ -17,21 +18,81 @@ function memberU(r: CalcResult, m: MemberResult): number {
   return Math.max(...r.checks.filter((c) => c.target === m.name).map((c) => c.U));
 }
 
+/** Plan view drawn from the layout: boundary (rectangle or circle), members by family with line
+ *  weight by level, chords labelled on a circle, equipment, outboard strips to the boundary. */
 export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }) {
   const inp = r.inputs;
-  const B = inp.panel.width_mm;
-  const L = inp.panel.span_mm;
+  const lay = r.layout!;
+  const circle = lay.shape === 'circle';
+  const R = lay.R ?? 0;
+  const Bw = lay.xMax - lay.xMin;
+  const Lh = lay.yMax - lay.yMin;
   const W = 760;
-  const H = 520;
-  const pad = 70;
-  const sc = Math.min((W - 2 * pad) / B, (H - 2 * pad) / L);
-  const X = (x: number) => pad + x * sc;
-  const Y = (y: number) => H - pad - y * sc; // span measured upward from the bottom support
+  const H = circle ? 600 : 540;
+  const pad = circle ? 56 : 70;
+  const sc = Math.min((W - 2 * pad) / Bw, (H - 2 * pad - 20) / Lh);
+  const ox = (W - Bw * sc) / 2;
+  const oy = (H + 20 + Lh * sc) / 2;
+  const X = (x: number) => ox + (x - lay.xMin) * sc;
+  const Y = (y: number) => oy - (y - lay.yMin) * sc;
   const valid = r.status === 'PASS' || r.status === 'FAIL';
-  const memberOf = (k: number) => r.members.find((m) => m.stiffeners.includes(k))!;
+  const resultOf = (m: MemberLine) => r.members.find((mm) => mm.name === m.name || (m.family === 'stiffener' && mm.family === 'stiffener' && mm.stiffeners.includes(m.k)));
   const plateGov = r.plates.length ? Math.max(...r.plates.map((p) => p.result.sigmaMax)) : 0;
+  const style: Record<string, { w: number; col: string; op: number }> = {
+    transverse: { w: 2.5, col: '#5b6470', op: 0.9 },
+    stiffener: { w: 4, col: '#334', op: 1 },
+    girder: { w: 10, col: '#1c2430', op: 0.85 },
+  };
+  const many = lay.stiffeners.length > 14;
+  const vDir = lay.pressureDir === 'v';
+  // Outboard strips that go straight to the boundary (shaded).
+  const edgeShapes = [lay.edge.lo, lay.edge.hi].map(([a, b], i) => {
+    const inner = i === 0 ? b : a;
+    if (!circle)
+      return vDir ? (
+        <rect key={`e${i}`} x={X(a)} y={Y(lay.yMax)} width={(b - a) * sc} height={Lh * sc} fill="#9a670014" />
+      ) : (
+        <rect key={`e${i}`} x={X(lay.xMin)} y={Y(b)} width={Bw * sc} height={(b - a) * sc} fill="#9a670014" />
+      );
+    const h = Math.sqrt(Math.max(0, R * R - inner * inner));
+    const d = vDir
+      ? `M${X(inner)},${Y(h)} A${R * sc},${R * sc} 0 0 ${i === 0 ? 0 : 1} ${X(inner)},${Y(-h)} Z`
+      : `M${X(-h)},${Y(inner)} A${R * sc},${R * sc} 0 0 ${i === 0 ? 0 : 1} ${X(h)},${Y(inner)} Z`;
+    return <path key={`e${i}`} d={d} fill="#9a670018" stroke="#9a6700" stroke-dasharray="3 3" stroke-width="1" />;
+  });
+  const draw = (fam: 'transverse' | 'stiffener' | 'girder') =>
+    lay.members
+      .filter((m) => m.family === fam)
+      .map((m, i, arr) => {
+        const res = resultOf(m);
+        const U = valid && res ? memberU(r, res) : NaN;
+        const st = style[fam]!;
+        const col = colourByU && valid ? uColour(U) : st.col;
+        const a = planPoint(m, 0);
+        const b = planPoint(m, m.span);
+        const showLabel = fam === 'girder' || (fam === 'stiffener' && (!many || i % 2 === 0 || i === arr.length - 1));
+        const sub = `${circle ? `c ${fmt(m.span)}` : ''}${valid && colourByU ? `${circle ? ' · ' : ''}U ${fmt(U, 2)}` : ''}`;
+        return (
+          <g key={`${fam}${m.k}`}>
+            <line x1={X(a.x)} y1={Y(a.y)} x2={X(b.x)} y2={Y(b.y)} stroke={col} stroke-width={st.w} stroke-opacity={st.op} />
+            {fam === 'girder' && (
+              <>
+                <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="12">G{m.k}</text>
+                {sub && <text x={X(a.x) + (circle ? 6 : Bw * sc * 0.06)} y={Y(a.y) - 9} font-size="11" fill="#1c2430">{sub}</text>}
+              </>
+            )}
+            {fam === 'stiffener' && showLabel && <text x={X(b.x)} y={Y(b.y) - 6} text-anchor="middle" font-size="11">{m.k}</text>}
+            {fam === 'stiffener' && showLabel && sub && (
+              <text x={X(a.x) - 4} y={Y(a.y) - 8} font-size="10" fill="#5b6470" transform={`rotate(-90 ${X(a.x) - 4} ${Y(a.y) - 8})`}>
+                {sub}
+              </text>
+            )}
+          </g>
+        );
+      });
+  const trU = valid && lay.transverses.length ? Math.max(...r.members.filter((m) => m.family === 'transverse').map((m) => memberU(r, m))) : NaN;
   return (
-    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label="Plan view of the stiffened panel">
+    <svg viewBox={`0 0 ${W} ${H}`} role="img" aria-label={circle ? 'Plan view of the circular bulkhead' : 'Plan view of the stiffened panel'}>
       <defs>
         <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2="8" stroke="#555" stroke-width="1.5" />
@@ -40,103 +101,71 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
           <path d="M0,0 L10,0 L5,10 z" fill="#9a6700" />
         </marker>
       </defs>
-      {/* plating */}
-      <rect x={X(0)} y={Y(L)} width={B * sc} height={L * sc} fill="#f4f6f8" stroke="#333" stroke-width="2" />
-      {/* boundary supports (top and bottom: stiffener ends; sides: edge framing) */}
-      <rect x={X(0) - 6} y={Y(0)} width={B * sc + 12} height={8} fill="url(#hatch)" />
-      <rect x={X(0) - 6} y={Y(L) - 8} width={B * sc + 12} height={8} fill="url(#hatch)" />
-      <rect x={X(0) - 8} y={Y(L)} width={8} height={L * sc} fill="url(#hatch)" />
-      <rect x={X(B)} y={Y(L)} width={8} height={L * sc} fill="url(#hatch)" />
-      {/* plate panel used for the governing plate check */}
-      {r.plates.length > 0 && r.positions_mm.length > 1 && (
-        <rect x={X(r.positions_mm[0]!)} y={Y(L)} width={(r.positions_mm[1]! - r.positions_mm[0]!) * sc} height={L * sc} fill="#1f4e9e12" stroke="#1f4e9e" stroke-dasharray="4 3" />
+      {circle ? (
+        <>
+          <circle cx={X(0)} cy={Y(0)} r={R * sc + 5} fill="none" stroke="#555" stroke-width="8" stroke-dasharray="2 3" />
+          <circle cx={X(0)} cy={Y(0)} r={R * sc} fill="#f4f6f8" stroke="#333" stroke-width="2" />
+        </>
+      ) : (
+        <>
+          <rect x={X(lay.xMin)} y={Y(lay.yMax)} width={Bw * sc} height={Lh * sc} fill="#f4f6f8" stroke="#333" stroke-width="2" />
+          <rect x={X(lay.xMin) - 6} y={Y(lay.yMin)} width={Bw * sc + 12} height={8} fill="url(#hatch)" />
+          <rect x={X(lay.xMin) - 6} y={Y(lay.yMax) - 8} width={Bw * sc + 12} height={8} fill="url(#hatch)" />
+          <rect x={X(lay.xMin) - 8} y={Y(lay.yMax)} width={8} height={Lh * sc} fill="url(#hatch)" />
+          <rect x={X(lay.xMax)} y={Y(lay.yMax)} width={8} height={Lh * sc} fill="url(#hatch)" />
+        </>
       )}
-      {r.positions_mm.map((x, i) => {
-        const m = memberOf(i + 1);
-        const U = valid && m ? memberU(r, m) : NaN;
-        const col = colourByU && valid ? uColour(U) : '#334';
-        return (
-          <g key={i}>
-            <line x1={X(x)} y1={Y(0)} x2={X(x)} y2={Y(L)} stroke={col} stroke-width={5} />
-            <text x={X(x)} y={Y(L) - 14} text-anchor="middle" font-size="12">{i + 1}</text>
-            {valid && colourByU && (
-              <text x={X(x) + 6} y={Y(L / 2)} font-size="11" fill={U > 1 ? '#b42318' : '#1c2430'} transform={`rotate(-90 ${X(x) + 6} ${Y(L / 2)})`} text-anchor="middle">
-                U {fmt(U, 2)}
-              </text>
-            )}
-          </g>
-        );
-      })}
-      {/* equipment loads */}
+      {edgeShapes}
+      {draw('transverse')}
+      {draw('stiffener')}
+      {draw('girder')}
       {inp.memberLoads.map((ld, i) => {
-        const x = r.positions_mm[ld.stiffener - 1];
-        if (x === undefined) return null;
-        if (ld.kind === 'point')
+        const m = lay.stiffeners[ld.stiffener - 1];
+        if (!m) return null;
+        if (ld.kind === 'point') {
+          const q = planPoint(m, ld.x_mm);
           return (
             <g key={`ld${i}`}>
-              <line x1={X(x) - 28} y1={Y(ld.x_mm) - 28} x2={X(x) - 3} y2={Y(ld.x_mm) - 3} stroke="#9a6700" stroke-width="2" marker-end="url(#arr)" />
-              <text x={X(x) - 30} y={Y(ld.x_mm) - 32} font-size="11" fill="#9a6700" text-anchor="end">
-                {fmt(ld.P_N * ld.factor / 1000, 3)} kN
-              </text>
+              <line x1={X(q.x) - 28} y1={Y(q.y) - 28} x2={X(q.x) - 3} y2={Y(q.y) - 3} stroke="#9a6700" stroke-width="2" marker-end="url(#arr)" />
+              <text x={X(q.x) - 30} y={Y(q.y) - 32} font-size="11" fill="#9a6700" text-anchor="end">{fmt((ld.P_N * ld.factor) / 1000, 3)} kN</text>
             </g>
           );
-        return (
-          <g key={`ld${i}`}>
-            <rect x={X(x) - 9} y={Y(ld.x2_mm)} width={18} height={(ld.x2_mm - ld.x1_mm) * sc} fill="#9a670040" stroke="#9a6700" />
-            <text x={X(x) - 12} y={Y((ld.x1_mm + ld.x2_mm) / 2)} font-size="11" fill="#9a6700" text-anchor="end">
-              {fmt(ld.w_N_per_mm * ld.factor, 3)} N/mm
-            </text>
-          </g>
-        );
+        }
+        const q2 = planPoint(m, ld.x2_mm);
+        return <rect key={`ld${i}`} x={X(q2.x) - 8} y={Y(q2.y)} width={16} height={(ld.x2_mm - ld.x1_mm) * sc} fill="#9a670040" stroke="#9a6700" />;
       })}
-      {/* girders (level 2) */}
-      {r.girderPositions_mm.map((y, g) => {
-        const m = r.members.find((mm) => mm.name === `Girder ${g + 1}`);
-        const U = valid && m ? memberU(r, m) : NaN;
-        const col = colourByU && valid ? uColour(U) : '#1c2430';
-        return (
-          <g key={`g${g}`}>
-            <line x1={X(0)} y1={Y(y)} x2={X(B)} y2={Y(y)} stroke={col} stroke-width={10} stroke-opacity={0.85} />
-            <text x={X(B) + 12} y={Y(y) + 4} font-size="12">G{g + 1}</text>
-            {valid && colourByU && (
-              <text x={X(B * 0.08)} y={Y(y) - 9} font-size="11" fill={U > 1 ? '#b42318' : '#1c2430'}>
-                U {fmt(U, 2)}
-              </text>
-            )}
-          </g>
-        );
-      })}
-      {/* equipment footprints on plating */}
       {(inp.plateLoads ?? []).map((pl, i) => (
         <g key={`pl${i}`}>
           <rect x={X(pl.x1_mm)} y={Y(pl.y2_mm)} width={(pl.x2_mm - pl.x1_mm) * sc} height={(pl.y2_mm - pl.y1_mm) * sc} fill="#9a670030" stroke="#9a6700" stroke-dasharray="5 3" />
-          <text x={X(pl.x1_mm) + 4} y={Y(pl.y2_mm) + 13} font-size="11" fill="#9a6700">
-            {pl.label?.trim() || 'footprint'} {fmt((pl.P_N * pl.factor) / 1000, 3)} kN
-          </text>
+          <text x={X(pl.x1_mm) + 4} y={Y(pl.y2_mm) + 13} font-size="11" fill="#9a6700">{pl.label?.trim() || 'footprint'} {fmt((pl.P_N * pl.factor) / 1000, 3)} kN</text>
         </g>
       ))}
-      {/* equipment on girders */}
       {(inp.girderLoads ?? []).map((ld, i) => {
-        const y = r.girderPositions_mm[ld.girder - 1];
-        if (y === undefined || ld.kind !== 'point') return null;
+        const m = lay.girders[ld.girder - 1];
+        if (!m || ld.kind !== 'point') return null;
+        const q = planPoint(m, ld.x_mm);
         return (
           <g key={`gl${i}`}>
-            <line x1={X(ld.x_mm) - 28} y1={Y(y) - 28} x2={X(ld.x_mm) - 3} y2={Y(y) - 3} stroke="#9a6700" stroke-width="2" marker-end="url(#arr)" />
-            <text x={X(ld.x_mm) - 30} y={Y(y) - 32} font-size="11" fill="#9a6700" text-anchor="end">
-              {fmt((ld.P_N * ld.factor) / 1000, 3)} kN
-            </text>
+            <line x1={X(q.x) - 28} y1={Y(q.y) - 28} x2={X(q.x) - 3} y2={Y(q.y) - 3} stroke="#9a6700" stroke-width="2" marker-end="url(#arr)" />
+            <text x={X(q.x) - 30} y={Y(q.y) - 32} font-size="11" fill="#9a6700" text-anchor="end">{fmt((ld.P_N * ld.factor) / 1000, 3)} kN</text>
           </g>
         );
       })}
-      {/* dimensions */}
-      <text x={X(B / 2)} y={H - pad + 34} text-anchor="middle" font-size="12">
-        panel width {fmt(B)} mm · spacing {fmt(inp.stiffeners.spacing_mm)} mm
+      {circle && (
+        <>
+          <line x1={X(-R) - 12} x2={X(R) + 12} y1={Y(0)} y2={Y(0)} stroke="#999" stroke-dasharray="10 3 2 3" stroke-width="0.8" />
+          <line x1={X(0)} x2={X(0)} y1={Y(R) - 12} y2={Y(-R) + 12} stroke="#999" stroke-dasharray="10 3 2 3" stroke-width="0.8" />
+        </>
+      )}
+      <text x={W / 2} y={H - 10} text-anchor="middle" font-size="12">
+        {circle ? `R = ${fmt(R)} mm · ` : `${fmt(Bw)} × ${fmt(Lh)} mm · `}
+        {lay.stiffeners.length} stiffeners at {fmt(inp.stiffeners.spacing_mm)} mm
+        {lay.transverses.length ? ` · ${lay.transverses.length} transverses (thin lines)${valid && colourByU ? `, max U ${fmt(trU, 2)}` : ''}` : ''}
+        {lay.girders.length ? ` · ${lay.girders.length} girder${lay.girders.length > 1 ? 's' : ''}` : ''}
+        {circle ? ' · c = chord (mm)' : ''}
       </text>
-      <text x={X(0) - 26} y={Y(L / 2)} text-anchor="middle" font-size="12" transform={`rotate(-90 ${X(0) - 26} ${Y(L / 2)})`}>
-        stiffener span {fmt(L)} mm ({inp.stiffeners.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends)
-      </text>
-      <text x={X(0)} y={24} font-size="12" fill="#5b6470">
-        p = {fmt(r.p_MPa * 1000, 3)} kPa on the {inp.pressure.side === 'plate' ? 'plated' : 'stiffener'} side · dashed panel: plate check ({fmt(plateGov, 3)} MPa max)
+      <text x={8} y={20} font-size="12" fill="#5b6470">
+        p = {fmt(r.p_MPa * 1000, 3)} kPa on the {inp.pressure.side === 'plate' ? 'plated' : 'stiffener'} side · plating spans to the {vDir ? 'stiffeners' : 'transverses'} · shaded: direct to the boundary · plate max {fmt(plateGov, 3)} MPa
       </text>
     </svg>
   );

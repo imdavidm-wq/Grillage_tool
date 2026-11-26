@@ -113,7 +113,9 @@ instruction was "use best guesses", so the recommendation above is adopted.
 | D-A | **Decided:** applicability warnings qualify the verdict (`PASS – OUTSIDE VALIDATED RANGE`) |
 | D-B | **Decided:** coupled multi-level solve is Method B from Stage 2; rigid-support series is Method A |
 | D-C | **Decided:** thinned Stage 1 scope (04 §5) |
-| Addendum B | GitHub Pages and local `file://` delivery from one build; versioned JSON project files; generic material only. Before the first push, decide whether the open-access PDFs are published |
+| Addendum B | GitHub Pages and local `file://` delivery from one build; versioned JSON project files; generic material only. **Decided 2026-11-26 before the first push:** the open-access reference PDFs, their page excerpts and extracted text stay local only (git-ignored and removed from history); only citations and paraphrase are published |
+| D-D | **Decided 2026-11-26:** transverse stiffeners added as a third member family, for both templates (the rectangular template also serves decks). The plating spans to either family (P-21/P-22) |
+| D-E | **Decided 2026-11-26:** results recalculate automatically 250 ms after the last edit (a run takes up to ~80 ms for the largest example). This replaces "run on demand" in 01 §11; an Auto switch restores the Run button. Each displayed result still corresponds to one input state, and nothing is exported while an update is pending |
 
 Node.js v26.13.1 LTS installed at user level (D-1). Git initialised (D-11).
 Full revision record: `04_revisions_after_review.md`.

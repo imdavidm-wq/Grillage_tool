@@ -15,10 +15,17 @@ older, superseded draft, kept for context only.
   `04_revisions_after_review.md` governing where documents differ). Decisions
   are in the `00_summary.md` decision log. **Stage 1** (one-level panel, 04 §5)
   and **Stage 2** (girders: Method A series + Method B coupled grid, equipment on
-  plating/girders, schema v2 with v1 migration) implemented; both awaiting the
-  engineering lead's review. Next: Stage 3 (circular boundary, major bulkhead).
+  plating/girders, schema v2 with v1 migration) and **Stage 3** (circular
+  boundary / major-bulkhead template: chords, EQ-31 strip areas, EQ-33 routing,
+  schema v3 with v2 migration; `src/engine/geometry.ts`) plus **transverse
+  stiffeners** as a third family on either boundary (D-D; P-21/P-22; schema v4;
+  generic multi-level path `multiLevel` in `run.ts`) and **auto-run** (D-E)
+  implemented; all awaiting the engineering lead's review. Next: Stage 4
+  (same-level crossing primaries, η comparison; deck preset).
   `npm test` (verification), `npm run build` (single file `dist/index.html`).
-  Not yet pushed to GitHub. Node v26.13.1 LTS is in
+  Repository: https://github.com/imdavidm-wq/grillage-tool (public hosting
+  rules apply). Reference PDFs, page excerpts and `references/_index/*.txt` are
+  local only and git-ignored (decided 2026-11-26); never add them back. Node v26.13.1 LTS is in
   `%LOCALAPPDATA%\Programs\node-v26.13.1-win-x64` (on the user PATH; a fresh
   shell may need that folder added to PATH explicitly). Update this line when
   the phase changes.
@@ -75,9 +82,10 @@ older, superseded draft, kept for context only.
 ## Environment notes (observed at set-up)
 
 - David's machine is Windows; the folder sits under `Documents\Grillage tool`.
-  Whether Node.js or Python is installed on the Windows host was **not**
-  verified at set-up. Check before committing to a stack.
+  Node.js is installed (see Current status); Python is not.
 - The intended end use includes offline, secure engineering environments: no
   runtime dependence on internet services or CDNs.
-- No git repository has been initialised yet. Initialising one before writing
-  code is recommended so every stage is reviewable.
+- Git is initialised; each stage is committed separately for review.
+- Windows PowerShell 5.1 reads UTF-8 files without a BOM as ANSI and corrupts
+  non-ASCII characters (→, ≤, §). Edit source files with the editor tools or
+  Git Bash `sed`, not `Get-Content`/`Set-Content`.

@@ -67,3 +67,6 @@ button, select, input { font: inherit; }
   .reportview { max-height: none; overflow: visible; border: none; }
   body { background: #fff; }
 }
+.topbar select { background: #2f3b4c; color: #fff; border: 1px solid #47566b; border-radius: 4px; padding: .3rem .4rem; font-size: .88rem; }
+.topbar label.autorun { display: flex; align-items: center; gap: .25rem; font-size: .85rem; cursor: pointer; }
+.topbar button:disabled { opacity: .6; cursor: default; filter: none; }

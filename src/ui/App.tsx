@@ -1,8 +1,8 @@
-import { useMemo, useState } from 'preact/hooks';
+import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ProjectInputs } from '../engine/types';
 import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
 import { validateInputs } from '../engine/validate';
-import { exampleInputs, exampleWithGirder } from '../engine/example';
+import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel } from '../engine/example';
 import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
@@ -10,6 +10,16 @@ import { InputsPanel } from './InputsPanel';
 import { PlanView, SectionView, MemberView, uColour } from './drawings';
 
 type Tab = 'plan' | 'section' | 'member' | 'report';
+
+const EXAMPLES: [string, () => ProjectInputs][] = [
+  ['Minor bulkhead', exampleInputs],
+  ['Minor bulkhead with girder', exampleWithGirder],
+  ['Major bulkhead, two levels', exampleMajorBulkhead],
+  ['Major bulkhead, three levels', exampleMajorBulkheadThreeLevel],
+];
+
+/** Pause after the last edit before recalculating, so half-typed numbers do not flash errors. */
+const AUTO_RUN_DELAY_MS = 250;
 
 function download(name: string, text: string, type: string) {
   const url = URL.createObjectURL(new Blob([text], { type }));
@@ -31,6 +41,7 @@ export function App() {
   const [memberIx, setMemberIx] = useState(0);
   const [colourByU, setColourByU] = useState(true);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
+  const [auto, setAuto] = useState(true);
 
   const liveErrors = useMemo(() => validateInputs(inp), [inp]);
   const update = (fn: (d: ProjectInputs) => void) => {
@@ -42,6 +53,17 @@ export function App() {
   const run = () => {
     setResult(runCalculation(inp));
     setStale(false);
+  };
+  // Automatic recalculation: each run takes milliseconds, so recalculate shortly after editing stops.
+  useEffect(() => {
+    if (!auto || !stale) return;
+    const id = setTimeout(run, AUTO_RUN_DELAY_MS);
+    return () => clearTimeout(id);
+  }, [inp, auto, stale]);
+  const loadExample = (make: () => ProjectInputs) => {
+    setInp(make());
+    setNotes('');
+    setStale(true);
     setMemberIx(0);
   };
   const openFile = (file: File) => {
@@ -71,8 +93,10 @@ export function App() {
       <div class="topbar">
         <h1>Grillage Tool</h1>
         <span class="tag">PRELIMINARY DESIGN TOOL – not for substantiation · v{ENGINE_VERSION}</span>
-        <button onClick={() => { setInp(exampleInputs()); setNotes(''); setStale(true); }}>Example</button>
-        <button onClick={() => { setInp(exampleWithGirder()); setNotes(''); setStale(true); }}>Example with girder</button>
+        <select aria-label="Load an example" value="" onChange={(e) => { const i = Number((e.target as HTMLSelectElement).value); const ex = EXAMPLES[i]; if (ex) loadExample(ex[1]); (e.target as HTMLSelectElement).value = ''; }}>
+          <option value="">Examples…</option>
+          {EXAMPLES.map(([name], i) => <option key={i} value={i}>{name}</option>)}
+        </select>
         <label class="btn">
           Open…
           <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) openFile(f); (e.target as HTMLInputElement).value = ''; }} />
@@ -80,7 +104,10 @@ export function App() {
         <button onClick={() => download(`${safeName(inp.title)}.grillage.json`, serialiseProject(inp, notes), 'application/json')}>Save</button>
         <button onClick={() => download(`${safeName(inp.title)}_report.html`, reportDocument(r), 'text/html')} disabled={stale} title={stale ? 'Run the calculation first' : ''}>Export report</button>
         <button onClick={() => { setTab('report'); setTimeout(() => window.print(), 50); }} disabled={stale}>Print / PDF</button>
-        <button class="primary" onClick={run}>Run ▶</button>
+        <label class="autorun" title="Recalculate automatically shortly after each change">
+          <input type="checkbox" checked={auto} onChange={(e) => setAuto((e.target as HTMLInputElement).checked)} /> Auto
+        </label>
+        <button class="primary" onClick={run} disabled={auto && !stale}>{auto ? (stale ? 'Updating…' : 'Up to date') : 'Run ▶'}</button>
       </div>
       {loadErrors.length > 0 && (
         <div class="errbox" style={{ margin: '.8rem .8rem 0' }}>
@@ -110,7 +137,7 @@ export function App() {
             )}
           </div>
           <div class="view">
-            {stale && <div class="hint noprint" style={{ marginBottom: '.5rem' }}>Inputs changed since the last run: results shown are for the previous inputs. Press Run.</div>}
+            {stale && !auto && <div class="hint noprint" style={{ marginBottom: '.5rem' }}>Inputs changed since the last run: results shown are for the previous inputs. Press Run.</div>}
             {r.status === 'INPUT ERROR' ? (
               <div class="errbox">
                 <b>INPUT ERROR</b>: no results are produced until these are fixed.
@@ -180,7 +207,7 @@ export function App() {
             <div class="kv">
               <span class="muted">Mass</span>
               <span>{fmt(r.mass.total_kg, 3)} kg ({fmt(r.mass.perArea_kg_m2, 3)} kg/m²)</span>
-              <span class="muted">plate {fmt(r.mass.plate_kg, 3)} kg · stiffeners {fmt(r.mass.stiffeners_kg, 3)} kg</span>
+              <span class="muted">plate {fmt(r.mass.plate_kg, 3)} kg · stiffeners {fmt(r.mass.stiffeners_kg, 3)} kg{r.mass.girders_kg > 0 ? ` · girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}</span>
             </div>
           )}
           {r.sensitivity?.governing && (
@@ -222,7 +249,7 @@ function LoadPath({ r }: { r: CalcResult }) {
           <b>Method A (series, rigid girders) vs Method B (coupled)</b>
           {r.comparison.girderLoads.map((g) => (
             <span key={g.girder}>
-              {g.girder} load from stiffeners: A {fmt(g.A / 1000, 4)} kN · B {fmt(g.B / 1000, 4)} kN ({fmt(g.B / g.A, 3)}×)
+              {g.girder} load from stiffeners: A {fmt(g.A / 1000, 4)} kN · B {fmt(g.B / 1000, 4)} kN{g.A !== 0 ? ` (${fmt(g.B / g.A, 3)}×)` : ""}
             </span>
           ))}
           <span class="muted">Max utilisation A → B:</span>

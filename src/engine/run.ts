@@ -1,21 +1,31 @@
-// Calculation orchestration (Stage 2).
-// One level (no girders): Stage 1 path — closed-form single-span stiffeners.
-// Two levels (girders): Method A = rigid-support series model (stiffeners on rigid girders,
-// then girders by Roark closed form; hand-checkable); Method B = coupled beam-grid model of
-// all members (preferred, D-B). The verdict uses Method B; Method A is reported beside it.
+// Calculation orchestration (Stage 3).
+// The plan layout (geometry.ts) turns either boundary — rectangle (minor bulkhead / deck) or
+// circle (major bulkhead) — into member lines with their own spans, strips and crossings;
+// everything below works from that layout, so the templates share one load path and one set of
+// audits. Member families: stiffeners (vertical), transverse stiffeners and girders (horizontal).
+//
+// Stiffeners only: closed-form single-span members (Stage 1 path).
+// Otherwise, two methods side by side:
+//   Method A (hand-checkable series model): members are solved level by level on rigid supports
+//   at the members of the next level, and their reactions are applied as point loads to those
+//   members. Levels follow the load path: plating → transverses → stiffeners → girders → boundary
+//   when the plating spans to the transverses; plating → stiffeners → girders → boundary when it
+//   spans to the stiffeners (transverses then only share load in Method B and carry nothing in A).
+//   Method B (preferred, D-B): all members in one torsion-free beam grid. The verdict uses B.
 // Order (01 §5.2): validate → layout & loads → members → plate panels → checks →
 // audits → warnings → status. The returned record is rendered by UI and report alike.
 
-import type { EndCondition, ProjectInputs } from './types';
-import { validateInputs, countStiffeners, type InputError } from './validate';
+import type { EndCondition, ProjectInputs, SectionInput, EffectiveBreadthMethod } from './types';
+import { validateInputs, type InputError } from './validate';
 import { RecordBuilder, tex, type Step, type StepGroup } from './record';
-import { solveBeam, beamSteps, type BeamLoad, type Extreme } from './beam1d';
+import { solveBeam, beamSteps, type BeamLoad, type BeamSolution, type Extreme } from './beam1d';
 import { computeSection, sectionSteps, fibreStresses, type SectionProps } from './section';
 import { effectiveBreadth, type EffectiveBreadthResult } from './effectiveBreadth';
 import { platePanel, type PlateResult } from './plate';
 import { solveGrid, scanRoots, GridError, type GridMember, type GridMemberResult, type GridNode } from './beamGrid';
+import { buildLayout, stripF, GeometryError, planPoint, type Family, type Layout, type MemberLine } from './geometry';
 
-export const ENGINE_VERSION = '0.2.0';
+export const ENGINE_VERSION = '0.3.0';
 
 export type Status = 'INPUT ERROR' | 'CALCULATION INVALID' | 'PASS' | 'FAIL';
 
@@ -67,7 +77,8 @@ export interface BeamResponse {
 
 export interface MemberResult {
   name: string;
-  family: 'stiffener' | 'girder';
+  family: Family;
+  /** Stiffener numbers represented by this result (one-level runs group identical stiffeners). */
   stiffeners: number[];
   tributary_mm: number;
   loads: BeamLoad[];
@@ -106,11 +117,14 @@ export interface CalcResult {
   inputs: ProjectInputs;
   p_MPa: number;
   sideSign: number;
+  /** Plan layout (member lines, chords, strips); null when the inputs are in error. */
+  layout: Layout | null;
   positions_mm: number[];
   girderPositions_mm: number[];
   tributaries_mm: number[];
+  /** Widths of the outboard pressure strips on the centre line (rectangle: half the edge bay). */
   edgeStrips_mm: [number, number];
-  /** Load delivered straight to the side boundaries by the edge strips (pressure + footprints), N. */
+  /** Load delivered straight to the boundary by the outboard strips (pressure + footprints), N. */
   edgeLoad_N: number;
   members: MemberResult[];
   plates: PlateGroup[];
@@ -118,16 +132,18 @@ export interface CalcResult {
   governing: CheckResult | null;
   audits: AuditResult[];
   warnings: Warning[];
-  mass: { plate_kg: number; stiffeners_kg: number; girders_kg: number; total_kg: number; perArea_kg_m2: number };
+  mass: { plate_kg: number; stiffeners_kg: number; transverses_kg: number; girders_kg: number; total_kg: number; perArea_kg_m2: number };
   sensitivity: { title: string; governing: CheckResult | null } | null;
-  /** Two-level runs: Method A (series, rigid supports) vs Method B (coupled). */
+  /** Multi-level runs: Method A (series, rigid supports) vs Method B (coupled). */
   comparison: {
     rows: ComparisonRow[];
     girderLoads: { girder: string; A: number; B: number }[];
     supportFlexibility: number;
-    /** Method A girder results (closed form) and stiffener end reactions on the top/bottom boundaries. */
+    /** Method A girder results (closed form) and stiffener end reactions on the boundary. */
     girderA: { name: string; RA: number; RB: number; Mmax: number }[];
     stiffenerEndsA_N: number;
+    /** Families carried by Method A, in load-path order. */
+    levels: Family[];
   } | null;
   ledger: { label: string; value_N: number }[];
   groups: StepGroup[];
@@ -151,6 +167,7 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
     inputs,
     p_MPa: NaN,
     sideSign: 1,
+    layout: null,
     positions_mm: [],
     girderPositions_mm: [],
     tributaries_mm: [],
@@ -162,7 +179,7 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
     governing: null,
     audits: [],
     warnings: [],
-    mass: { plate_kg: NaN, stiffeners_kg: NaN, girders_kg: NaN, total_kg: NaN, perArea_kg_m2: NaN },
+    mass: { plate_kg: NaN, stiffeners_kg: NaN, transverses_kg: NaN, girders_kg: NaN, total_kg: NaN, perArea_kg_m2: NaN },
     sensitivity: null,
     comparison: null,
     ledger: [],
@@ -172,42 +189,54 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
   try {
     return calculate(inputs, opts);
   } catch (e) {
-    if (e instanceof GridError) return { ...empty, inputErrors: [{ field: 'structure', message: e.message }] };
+    if (e instanceof GridError || e instanceof GeometryError) return { ...empty, inputErrors: [{ field: 'structure', message: e.message }] };
     throw e;
   }
 }
 
+/** Section, end condition and effective-breadth settings of a member's family. */
+function familyInput(inp: ProjectInputs, f: Family): { section: SectionInput; end: EndCondition; eb: { method: EffectiveBreadthMethod; user_mm?: number } } {
+  if (f === 'stiffener') return { section: inp.stiffeners.section, end: inp.stiffeners.endCondition, eb: inp.stiffeners.effectiveBreadth };
+  if (f === 'girder') return { section: inp.girders!.section, end: inp.girders!.endCondition, eb: inp.girders!.effectiveBreadth };
+  return { section: inp.transverses!.section, end: inp.transverses!.endCondition, eb: inp.transverses!.effectiveBreadth };
+}
+
 function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
   const rb = new RecordBuilder();
-  const { panel, plate, material: mat, stiffeners: st, criteria: cr } = inputs;
-  const B = panel.width_mm;
-  const L = panel.span_mm;
-  const s = st.spacing_mm;
+  const { plate, material: mat, stiffeners: st, criteria: cr } = inputs;
   const E = mat.E_MPa;
-  const girders = inputs.girders;
-  const ys = girders ? [...girders.positions_mm].sort((a, b) => a - b) : [];
+  const layout = buildLayout(inputs);
+  const circle = layout.shape === 'circle';
+  const vDir = layout.pressureDir === 'v';
+  const S = layout.stiffeners;
+  const P = layout.members.filter((m) => m.strip).sort((a, b) => a.pos - b.pos);
+  const xs = S.map((m) => m.pos);
+  const ys = layout.girders.map((m) => m.pos);
+  const [plo, phi] = vDir ? [layout.xMin, layout.xMax] : [layout.yMin, layout.yMax];
+  const strips: [number, number] = [P[0]!.strip!.lo - plo, phi - P[P.length - 1]!.strip!.hi];
 
   // ---- Loads and layout -------------------------------------------------------------
   const p = inputs.pressure.unit === 'kPa' ? inputs.pressure.value / 1000 : inputs.pressure.value;
   const sideSign = inputs.pressure.side === 'plate' ? 1 : -1;
-  const n = countStiffeners(B, s);
-  const xs = Array.from({ length: n }, (_, i) => (i + 1) * s);
-  const lines = [0, ...xs, B];
-  const trib = xs.map((_, i) => (lines[i + 2]! - lines[i]!) / 2);
-  const strips: [number, number] = [xs[0]! / 2, (B - xs[n - 1]!) / 2];
-  const stripLo = xs.map((_, i) => (lines[i]! + lines[i + 1]!) / 2);
-  const stripHi = xs.map((_, i) => (lines[i + 1]! + lines[i + 2]!) / 2);
   const overlap = (a1: number, a2: number, b1: number, b2: number) => Math.max(0, Math.min(a2, b2) - Math.max(a1, b1));
+  /** Footprint extents across and along the pressure-carrying direction. */
+  const across = (pl: { x1_mm: number; x2_mm: number; y1_mm: number; y2_mm: number }) => (vDir ? [pl.x1_mm, pl.x2_mm] : [pl.y1_mm, pl.y2_mm]) as [number, number];
+  const along = (pl: { x1_mm: number; x2_mm: number; y1_mm: number; y2_mm: number }) => (vDir ? [pl.y1_mm, pl.y2_mm] : [pl.x1_mm, pl.x2_mm]) as [number, number];
 
   // Equipment footprints on plating (route (a), EQ-26)
   const plateLoads = inputs.plateLoads ?? [];
   let plateEdge = 0;
   for (const pl of plateLoads) {
     const q = (pl.P_N * pl.factor) / ((pl.x2_mm - pl.x1_mm) * (pl.y2_mm - pl.y1_mm));
-    plateEdge += q * (overlap(pl.x1_mm, pl.x2_mm, 0, stripLo[0]!) + overlap(pl.x1_mm, pl.x2_mm, stripHi[n - 1]!, B)) * (pl.y2_mm - pl.y1_mm);
+    const [a1, a2] = across(pl);
+    const [b1, b2] = along(pl);
+    plateEdge += q * (overlap(a1, a2, ...layout.edge.lo) + overlap(a1, a2, ...layout.edge.hi)) * (b2 - b1);
   }
-  const edgeLoad = p * (strips[0] + strips[1]) * L + plateEdge;
+  const edgeLoad = p * (layout.edge.areaLo + layout.edge.areaHi) + plateEdge;
 
+  if (circle) geometryGroup(rb, layout, p);
+
+  const carrier = vDir ? 'stiffeners' : 'transverse stiffeners (and the parallel girders)';
   const gL = rb.group('loads', 'Loads and load routing');
   gL.steps.push({
     id: 'loads.p',
@@ -221,21 +250,33 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
   });
   gL.steps.push({
     id: 'loads.n',
-    title: 'Number of stiffeners (at x = s, 2s, … inside the panel)',
+    title: circle ? 'Number of stiffeners (offsets x from the circle centre, |x| < R)' : 'Number of stiffeners (at x = s, 2s, … inside the panel)',
     category: 'IDL',
     ref: 'EQ-16',
-    result: { value: n, unit: '' },
-    note: `Stiffener positions x = ${xs.map((x) => x.toFixed(0)).join(', ')} mm. Tributary breadth = half the distance to each neighbouring line; the strips between the side boundaries and the outer stiffeners deliver half their load directly to the boundary (B12 convention).`,
+    result: { value: S.length, unit: '' },
+    note: `Stiffener ${circle ? 'offsets' : 'positions'} x = ${xs.map((x) => x.toFixed(0)).join(', ')} mm${
+      circle ? ` (${inputs.boundary.shape === 'circle' && inputs.boundary.stiffenerOnCentreline ? 'a stiffener on the centre line' : 'centre line midway between two stiffeners'})` : ''
+    }.${layout.transverses.length ? ` Transverse stiffeners at y = ${layout.transverses.map((m) => m.pos.toFixed(0)).join(', ')} mm (each bay between girders or the boundary divided equally).` : ''} The plating spans to the ${carrier} (P-05${vDir ? '' : ', P-21'}): tributary strip = half-way to the neighbouring parallel member, or half-way to the boundary for the outer ones; the plating outboard of the outer strips goes directly to the boundary.`,
   });
-  gL.steps.push({
-    id: 'loads.w',
-    title: 'Line load on a stiffener of tributary breadth s (pressure to line load)',
-    category: 'IDL',
-    ref: 'EQ-16',
-    symbolic: 'w = p\\,s',
-    substituted: `w = ${tex(p)}\\cdot${tex(s)}`,
-    result: { value: p * s, unit: 'N/mm' },
-  });
+  if (vDir && !circle)
+    gL.steps.push({
+      id: 'loads.w',
+      title: 'Line load on a stiffener of tributary breadth s (pressure to line load)',
+      category: 'IDL',
+      ref: 'EQ-16',
+      symbolic: 'w = p\\,s',
+      substituted: `w = ${tex(p)}\\cdot${tex(st.spacing_mm)}`,
+      result: { value: p * st.spacing_mm, unit: 'N/mm' },
+    });
+  else
+    gL.steps.push({
+      id: 'loads.w',
+      title: `Line load on each member the plating spans to: strip pressure load spread uniformly over its ${circle ? 'chord' : 'span'}`,
+      category: 'IDL',
+      ref: circle ? 'EQ-33' : 'EQ-16',
+      symbolic: circle ? 'w_k = p\\,\\bar{b}_k = \\frac{p\\,A_k}{c_k}' : 'w_k = p\\,b_k',
+      note: `Each member carries exactly the pressure on its own strip. Values for every member are in the tables of the report; the representative member groups show the substitution.${vDir ? '' : ' Girders are parallel to the transverses, so they take the pressure on their own strips directly (P-21).'}`,
+    });
   plateLoads.forEach((pl, i) => {
     const A = (pl.x2_mm - pl.x1_mm) * (pl.y2_mm - pl.y1_mm);
     gL.steps.push({
@@ -246,25 +287,29 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
       symbolic: 'q_e = \\frac{P\\,f}{(x_2 - x_1)(y_2 - y_1)}',
       substituted: `q_e = \\frac{${tex(pl.P_N)}\\cdot${tex(pl.factor)}}{${tex(pl.x2_mm - pl.x1_mm)}\\cdot${tex(pl.y2_mm - pl.y1_mm)}}`,
       result: { value: (pl.P_N * pl.factor) / A, unit: 'MPa' },
-      note: 'Routed to each stiffener as a patch load q_e × (overlap of the footprint with its tributary strip) over y₁–y₂; overlap with the edge strips goes to the side boundary. Local plate bending under the footprint is NOT checked.',
+      note: `Routed to each member the plating spans to as a patch load q_e × (overlap of the footprint with its tributary strip) over the footprint length; overlap with the outboard strips goes to the boundary. Local plate bending under the footprint is NOT checked.`,
     });
   });
 
-  const loadsFor = (k: number): BeamLoad[] => {
-    const loads: BeamLoad[] = [{ kind: 'udl', w: p * trib[k - 1]!, x1: 0, x2: L, label: 'Pressure' }];
-    inputs.memberLoads
-      .filter((ld) => ld.stiffener === k)
-      .forEach((ld, j) => {
-        const lbl = ld.label?.trim() || `Equipment ${j + 1}`;
-        if (ld.kind === 'point') loads.push({ kind: 'point', P: ld.P_N * ld.factor, a: ld.x_mm, label: lbl });
-        else loads.push({ kind: 'udl', w: ld.w_N_per_mm * ld.factor, x1: ld.x1_mm, x2: ld.x2_mm, label: lbl });
-      });
-    plateLoads.forEach((pl, j) => {
-      const q = (pl.P_N * pl.factor) / ((pl.x2_mm - pl.x1_mm) * (pl.y2_mm - pl.y1_mm));
-      const ov = overlap(pl.x1_mm, pl.x2_mm, stripLo[k - 1]!, stripHi[k - 1]!);
-      if (ov > 0) loads.push({ kind: 'udl', w: q * ov, x1: pl.y1_mm, x2: pl.y2_mm, label: pl.label?.trim() || `Footprint load ${j + 1}` });
+  /** A member's own loads: [pressure (if it has a strip), equipment …, footprints …]. */
+  const ownLoads = (m: MemberLine): { loads: BeamLoad[]; nPressure: number } => {
+    const loads: BeamLoad[] = [];
+    if (m.strip) loads.push({ kind: 'udl', w: p * m.strip.bEq, x1: 0, x2: m.span, label: 'Pressure' });
+    const nPressure = loads.length;
+    const eq = m.family === 'stiffener' ? inputs.memberLoads.filter((ld) => ld.stiffener === m.k) : m.family === 'girder' ? (inputs.girderLoads ?? []).filter((ld) => ld.girder === m.k) : [];
+    eq.forEach((ld, j) => {
+      const lbl = ld.label?.trim() || `Equipment ${j + 1}`;
+      if (ld.kind === 'point') loads.push({ kind: 'point', P: ld.P_N * ld.factor, a: ld.x_mm, label: lbl });
+      else loads.push({ kind: 'udl', w: ld.w_N_per_mm * ld.factor, x1: ld.x1_mm, x2: ld.x2_mm, label: lbl });
     });
-    return loads;
+    if (m.strip)
+      plateLoads.forEach((pl, j) => {
+        const q = (pl.P_N * pl.factor) / ((pl.x2_mm - pl.x1_mm) * (pl.y2_mm - pl.y1_mm));
+        const ov = overlap(...across(pl), m.strip!.lo, m.strip!.hi);
+        const [b1, b2] = along(pl);
+        if (ov > 0) loads.push({ kind: 'udl', w: q * ov, x1: b1 - m.s0, x2: b2 - m.s0, label: pl.label?.trim() || `Footprint load ${j + 1}` });
+      });
+    return { loads, nPressure };
   };
 
   const sigAllow = cr.fBending * mat.sigmaY_MPa;
@@ -284,22 +329,33 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
     return { list, fMax, fMin, tau };
   };
 
-  const ctx: Ctx = { inputs, rb, p, sideSign, n, xs, ys, trib, strips, loadsFor, memberChecks, edgeLoad, plateEdge };
-  const part = girders ? twoLevel(ctx) : oneLevel(ctx);
+  // Plate width for the compression warning EQ-W2: the short side of the plate panels.
+  const plateWidth = Math.min(st.spacing_mm, inputs.transverses ? inputs.transverses.spacing_mm : Infinity);
+  const ctx: Ctx = { inputs, rb, p, sideSign, layout, ownLoads, memberChecks, edgeLoad, plateWidth };
+  const part = inputs.girders || inputs.transverses ? multiLevel(ctx) : oneLevel(ctx);
   const { members, checks, audits, warnings } = part;
+  for (const d of layout.droppedCrossings)
+    warnings.push({ id: 'EQ-W16', kind: 'informational', target: `${d.a} / ${d.b}`, message: `These members meet within 1 mm of the boundary, so they are treated as both ending at the boundary there and are not connected.` });
 
   // ---- Plate panels -----------------------------------------------------------------
-  const gaps = lines.slice(1).map((x, i) => x - lines[i]!);
-  const segLines = [0, ...ys, L];
-  const segs = segLines.slice(1).map((y, i) => y - segLines[i]!);
+  // For each bay between adjacent stiffener lines (or the boundary), panels run between the
+  // support lines (girders, transverses, chord ends) of the longer bounding stiffener; for a circle
+  // the bay width is taken on the centre line, which is the widest point of the bay (P-20).
+  const lines = [layout.xMin, ...xs, layout.xMax];
   const panelMap = new Map<string, { w: number; l: number; count: number }>();
-  for (const gw of gaps)
-    for (const sl of segs) {
+  for (let j = 0; j <= S.length; j++) {
+    const gw = lines[j + 1]! - lines[j]!;
+    const nb = [S[j - 1], S[j]].filter((v): v is MemberLine => !!v);
+    const longer = nb.reduce((a, b) => (b.span > a.span ? b : a));
+    const sup = [longer.s0, ...longer.crossings.map((c) => layout.members[c]!.pos), longer.s1];
+    for (let i = 0; i + 1 < sup.length; i++) {
+      const sl = sup[i + 1]! - sup[i]!;
       const key = `${gw.toPrecision(12)}|${sl.toPrecision(12)}`;
       const ex = panelMap.get(key);
       if (ex) ex.count++;
       else panelMap.set(key, { w: gw, l: sl, count: 1 });
     }
+  }
   const plates: PlateGroup[] = [];
   let pi = 0;
   const pAllow = cr.fPlate * mat.sigmaY_MPa;
@@ -324,11 +380,24 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
     warnings.push({ id: 'EQ-W12', kind: 'informational', target: 'Plate panels', message: `Roark Table 11.4 coefficients are for ν = 0.3; input ν = ${mat.nu}.` });
   if (plateLoads.length > 0)
     warnings.push({ id: 'EQ-W13', kind: 'informational', target: 'Plate panels', message: 'Plating under equipment footprints is checked for the uniform design pressure only; local bending under the footprint load is not checked (proposal 04 §6, M3).' });
+  if (circle)
+    warnings.push({
+      id: 'EQ-W14',
+      kind: 'informational',
+      target: 'Plate panels',
+      message: 'Panels next to the hull are not rectangular. They are checked as rectangles: bay width on the centre line (the widest point) × segment length of the longer bounding stiffener (P-20).',
+    });
 
   // ---- Generic audits -----------------------------------------------------------------
-  const widthSum = trib.reduce((a, b) => a + b, 0) + strips[0] + strips[1];
-  const aud04 = Math.abs(widthSum - B) / B;
-  audits.splice(1, 0, { id: 'AUD-04', title: 'Tributary breadths + boundary strips = panel width', residual: aud04, tolerance: AUDIT_TOL, pass: aud04 <= AUDIT_TOL });
+  const areaSum = P.reduce((a, m) => a + m.strip!.area, 0) + layout.edge.areaLo + layout.edge.areaHi;
+  const aud04 = Math.abs(areaSum - layout.area) / layout.area;
+  audits.splice(1, 0, {
+    id: 'AUD-04',
+    title: circle ? 'Σ strip areas of the members the plating spans to (EQ-31) + outer segments = πR²' : 'Σ tributary strip areas + boundary strips = panel area',
+    residual: aud04,
+    tolerance: AUDIT_TOL,
+    pass: aud04 <= AUDIT_TOL,
+  });
   const finite = checks.every((c) => Number.isFinite(c.U) && Number.isFinite(c.demand));
   audits.push({ id: 'AUD-08', title: 'All results finite (no NaN or infinity)', residual: finite ? 0 : 1, tolerance: 0, pass: finite });
   if (opts.faultInject)
@@ -339,11 +408,14 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
       }
 
   // ---- Mass ---------------------------------------------------------------------------
-  const plateKg = mat.rho_kg_m3 * plate.t_mm * B * L * 1e-9;
-  const stiffKg = members.filter((m) => m.family === 'stiffener').reduce((acc, m) => acc + m.section.A_stiffener * L * 1e-9 * mat.rho_kg_m3 * m.stiffeners.length, 0);
-  const girdKg = members.filter((m) => m.family === 'girder').reduce((acc, m) => acc + m.section.A_stiffener * B * 1e-9 * mat.rho_kg_m3, 0);
-  const total = plateKg + stiffKg + girdKg;
-  const mass = { plate_kg: plateKg, stiffeners_kg: stiffKg, girders_kg: girdKg, total_kg: total, perArea_kg_m2: total / (B * L * 1e-6) };
+  const kgPerMm3 = mat.rho_kg_m3 * 1e-9;
+  const plateKg = kgPerMm3 * plate.t_mm * layout.area;
+  const famKg = (f: Family) => members.filter((m) => m.family === f).reduce((acc, m) => acc + m.section.A_stiffener * m.sol.L * kgPerMm3 * Math.max(1, m.stiffeners.length), 0);
+  const stiffKg = famKg('stiffener');
+  const transKg = famKg('transverse');
+  const girdKg = famKg('girder');
+  const total = plateKg + stiffKg + transKg + girdKg;
+  const mass = { plate_kg: plateKg, stiffeners_kg: stiffKg, transverses_kg: transKg, girders_kg: girdKg, total_kg: total, perArea_kg_m2: total / (layout.area * 1e-6) };
 
   // ---- Status (02 §F; D-A) -------------------------------------------------------------
   const governing = checks.reduce<CheckResult | null>((g, c) => (!g || c.U > g.U ? c : g), null);
@@ -361,9 +433,10 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
     inputs,
     p_MPa: p,
     sideSign,
+    layout,
     positions_mm: xs,
     girderPositions_mm: ys,
-    tributaries_mm: trib,
+    tributaries_mm: S.map((m) => m.b),
     edgeStrips_mm: strips,
     edgeLoad_N: edgeLoad,
     members,
@@ -386,12 +459,8 @@ interface Ctx {
   rb: RecordBuilder;
   p: number;
   sideSign: number;
-  n: number;
-  xs: number[];
-  ys: number[];
-  trib: number[];
-  strips: [number, number];
-  loadsFor: (k: number) => BeamLoad[];
+  layout: Layout;
+  ownLoads: (m: MemberLine) => { loads: BeamLoad[]; nPressure: number };
   memberChecks: (
     name: string,
     sec: SectionProps,
@@ -399,7 +468,7 @@ interface Ctx {
     defl: { value: number; limit: number },
   ) => { list: CheckResult[]; fMax: { plate: number; flange: number }; fMin: { plate: number; flange: number }; tau: number };
   edgeLoad: number;
-  plateEdge: number;
+  plateWidth: number;
 }
 
 interface Part {
@@ -412,13 +481,26 @@ interface Part {
   ledger: CalcResult['ledger'];
 }
 
-const loadTotal = (loads: BeamLoad[]) => loads.reduce((s, ld) => s + (ld.kind === 'point' ? ld.P : ld.w * (ld.x2 - ld.x1)), 0);
-
-function appliedTotal(inp: ProjectInputs, p: number): number {
+function appliedTotal(inp: ProjectInputs, p: number, area: number): number {
   const eq = inp.memberLoads.reduce((a, ld) => a + (ld.kind === 'point' ? ld.P_N * ld.factor : ld.w_N_per_mm * ld.factor * (ld.x2_mm - ld.x1_mm)), 0);
   const gl = (inp.girderLoads ?? []).reduce((a, ld) => a + (ld.kind === 'point' ? ld.P_N * ld.factor : ld.w_N_per_mm * ld.factor * (ld.x2_mm - ld.x1_mm)), 0);
   const pl = (inp.plateLoads ?? []).reduce((a, ld) => a + ld.P_N * ld.factor, 0);
-  return p * inp.panel.width_mm * inp.panel.span_mm + eq + gl + pl;
+  return p * area + eq + gl + pl;
+}
+
+const PLURAL: Record<Family, string> = { stiffener: 'stiffeners', transverse: 'transverse stiffeners', girder: 'girders' };
+
+/** Ledger wording that depends on the boundary. */
+function boundaryWords(layout: Layout) {
+  const c = layout.shape === 'circle';
+  return {
+    applied: c ? 'Applied (p × πR² + equipment)' : 'Applied (pressure × area + equipment)',
+    ends: (f: Family) => (c ? `→ hull at the ${PLURAL[f]} ends` : `→ ${f === 'stiffener' ? 'top/bottom' : 'side'} boundaries at the ${PLURAL[f]} ends`),
+    edge: c ? 'Outer segments direct to the hull' : layout.pressureDir === 'v' ? 'Edge strips direct to side boundaries' : 'Edge strips direct to top/bottom boundaries',
+    stiffEndA: c ? '→ hull at stiffener end A (lower ends)' : '→ stiffener end A supports (bottom boundary)',
+    stiffEndB: c ? '→ hull at stiffener end B (upper ends)' : '→ stiffener end B supports (top boundary)',
+    edgeAudit: c ? 'outer segments' : 'edge strips',
+  };
 }
 
 function memberWarnings(warnings: Warning[], name: string, eb: EffectiveBreadthResult, sec: SectionProps, share: number, span: number, ctx: Ctx, plateComp: number) {
@@ -435,19 +517,34 @@ function memberWarnings(warnings: Warning[], name: string, eb: EffectiveBreadthR
   const LH = span / sec.H_mm;
   if (LH < 10) warnings.push({ id: 'EQ-W3', kind: 'applicability', target: name, message: `Span/depth = ${LH.toFixed(1)} < 10: shear deformation (neglected) may be significant.` });
   const t = ctx.inputs.plate.t_mm;
-  const sigCr = ((4 * Math.PI ** 2 * E) / (12 * (1 - nu ** 2))) * (t / ctx.inputs.stiffeners.spacing_mm) ** 2;
+  const sigCr = ((4 * Math.PI ** 2 * E) / (12 * (1 - nu ** 2))) * (t / ctx.plateWidth) ** 2;
   if (plateComp > 0.75 * sigCr)
     warnings.push({
       id: 'EQ-W2',
       kind: 'applicability',
       target: name,
-      message: `Plating compressive stress ${plateComp.toFixed(1)} MPa exceeds 0.75·σ_cr = ${(0.75 * sigCr).toFixed(1)} MPa (σ_cr = 4π²E(t/s)²/12(1−ν²)); compression effective width (Faulkner Part II) would govern and is not modelled.`,
+      message: `Plating compressive stress ${plateComp.toFixed(1)} MPa exceeds 0.75·σ_cr = ${(0.75 * sigCr).toFixed(1)} MPa (σ_cr = 4π²E(t/b)²/12(1−ν²), b = ${ctx.plateWidth.toFixed(0)} mm); compression effective width (Faulkner Part II) would govern and is not modelled.`,
     });
 }
 
-function sectionGroup(rb: RecordBuilder, prefix: string, title: string, eb: EffectiveBreadthResult, sec: SectionProps, E: number) {
+/** EQ-W6 (circle only): short chord or deep member near the boundary. Thresholds are placeholders (D-13). */
+function shortChordWarning(warnings: Warning[], ctx: Ctx, name: string, chordLen: number, depth: number, spacing: number) {
+  if (ctx.layout.shape !== 'circle') return;
+  const reasons: string[] = [];
+  if (chordLen / depth < 10) reasons.push(`chord/depth = ${(chordLen / depth).toFixed(1)} < 10`);
+  if (chordLen < 2 * spacing) reasons.push(`chord ${chordLen.toFixed(0)} mm < 2 × spacing (${(2 * spacing).toFixed(0)} mm)`);
+  if (reasons.length)
+    warnings.push({
+      id: 'EQ-W6',
+      kind: 'applicability',
+      target: name,
+      message: `Short member near the circular boundary (${reasons.join('; ')}): beam theory, effective breadth and the rectangular plate idealisation all weaken here (01 §8 item 7).`,
+    });
+}
+
+function sectionGroup(rb: RecordBuilder, prefix: string, title: string, eb: EffectiveBreadthResult, sec: SectionProps, E: number, pre: Step[] = []) {
   const g = rb.group(prefix, title);
-  g.steps.push(...eb.steps, ...sectionSteps(sec, `${prefix}.sec`));
+  g.steps.push(...pre, ...eb.steps, ...sectionSteps(sec, `${prefix}.sec`));
   g.steps.push({
     id: `${prefix}.EI`,
     title: 'Flexural rigidity',
@@ -458,6 +555,98 @@ function sectionGroup(rb: RecordBuilder, prefix: string, title: string, eb: Effe
     result: { value: E * sec.I, unit: 'N mm^2' },
   });
   return g;
+}
+
+// ---- Circular geometry steps (EQ-30, EQ-31, EQ-33) -----------------------------------------
+function geometryGroup(rb: RecordBuilder, layout: Layout, p: number) {
+  const R = layout.R!;
+  const d = layout.pressureDir === 'v' ? 'x' : 'y';
+  const g = rb.group('geo', `Circular boundary geometry (R = ${R.toFixed(0)} mm, origin at the centre)`);
+  g.steps.push({
+    id: 'geo.A',
+    title: 'Plating area inside the boundary',
+    category: 'DER',
+    ref: 'EQ-31',
+    symbolic: 'A = \\pi R^2',
+    substituted: `A = \\pi\\cdot${tex(R)}^2`,
+    result: { value: layout.area, unit: 'mm^2' },
+  });
+  const de = layout.edge.hi[0];
+  g.steps.push({
+    id: 'geo.seg',
+    title: 'Plating outboard of each outer strip (circular segment), delivered directly to the hull',
+    category: 'DER',
+    ref: 'EQ-31',
+    symbolic: `A_{seg} = F(R) - F(${d}_e),\\; F(d) = d\\sqrt{R^2 - d^2} + R^2 \\arcsin(d / R)`,
+    substituted: `A_{seg} = F(${tex(R)}) - F(${tex(de)})`,
+    result: { value: layout.edge.areaHi, unit: 'mm^2' },
+    note: `${d}_e = ${de.toFixed(1)} mm is the outer edge of the outermost strip (half-way to the circle). Same area on the other side by symmetry: ${layout.edge.areaLo.toPrecision(6)} mm².`,
+  });
+  g.steps.push({
+    id: 'geo.p',
+    title: 'Pressure load on the outer segments (to the hull)',
+    category: 'IDL',
+    ref: 'EQ-16',
+    symbolic: 'P_{seg} = p\\,(A_{seg,1} + A_{seg,2})',
+    substituted: `P_{seg} = ${tex(p)}\\cdot(${tex(layout.edge.areaLo)} + ${tex(layout.edge.areaHi)})`,
+    result: { value: p * (layout.edge.areaLo + layout.edge.areaHi), unit: 'N' },
+  });
+  layout.girders.forEach((gl) => g.steps.push(chordStep(`geo.g${gl.k}`, gl, R, layout)));
+}
+
+function chordStep(prefix: string, m: MemberLine, R: number, layout: Layout): Step {
+  const d = m.dir === 'v' ? 'x' : 'y';
+  return {
+    id: `${prefix}.c`,
+    title: `Chord of ${m.name.toLowerCase()} at offset ${d} = ${m.pos.toFixed(1)} mm (span between hull supports)`,
+    category: 'DER',
+    ref: 'EQ-30',
+    symbolic: `c = 2\\sqrt{R^2 - ${d}^2}`,
+    substituted: `c = 2\\sqrt{${tex(R)}^2 - ${tex(m.pos)}^2}`,
+    result: { value: m.span, unit: 'mm' },
+    note: m.crossings.length
+      ? `Crossed by ${m.crossings.length} member${m.crossings.length === 1 ? '' : 's'}: ${m.crossings.map((c) => layout.members[c]!.name).join(', ')} (EQ-32).`
+      : 'No member crosses it inside its span (EQ-32).',
+  };
+}
+
+function memberGeomSteps(prefix: string, m: MemberLine, layout: Layout, p: number): Step[] {
+  if (layout.shape !== 'circle') return [];
+  const R = layout.R!;
+  const steps: Step[] = [chordStep(prefix, m, R, layout)];
+  if (!m.strip) return steps;
+  const d = m.dir === 'v' ? 'x' : 'y';
+  steps.push(
+    {
+      id: `${prefix}.A`,
+      title: `Strip area between ${d} = ${m.strip.lo.toFixed(1)} and ${m.strip.hi.toFixed(1)} mm (nominal breadth b = ${(m.strip.hi - m.strip.lo).toFixed(1)} mm)`,
+      category: 'DER',
+      ref: 'EQ-31',
+      symbolic: 'A = F(d_2) - F(d_1),\\; F(d) = d\\sqrt{R^2 - d^2} + R^2 \\arcsin(d / R)',
+      substituted: `A = ${tex(stripF(R, m.strip.hi), 7)} - ${tex(stripF(R, m.strip.lo), 7)}`,
+      result: { value: m.strip.area, unit: 'mm^2' },
+    },
+    {
+      id: `${prefix}.bEq`,
+      title: 'Equivalent uniform breadth (strip load spread over the chord)',
+      category: 'IDL',
+      ref: 'EQ-33',
+      symbolic: '\\bar{b} = \\frac{A}{c}',
+      substituted: `\\bar{b} = \\frac{${tex(m.strip.area)}}{${tex(m.span)}}`,
+      result: { value: m.strip.bEq, unit: 'mm' },
+      note: 'Nominal b is used for effective breadth; b̄ only for the pressure line load.',
+    },
+    {
+      id: `${prefix}.w`,
+      title: 'Pressure line load on the member',
+      category: 'IDL',
+      ref: 'EQ-33',
+      symbolic: 'w = p\\,\\bar{b}',
+      substituted: `w = ${tex(p)}\\cdot${tex(m.strip.bEq)}`,
+      result: { value: p * m.strip.bEq, unit: 'N/mm' },
+    },
+  );
+  return steps;
 }
 
 function stressSteps(prefix: string, sec: SectionProps, M: number, Vabs: number, sideSign: number): Step[] {
@@ -494,16 +683,18 @@ function stressSteps(prefix: string, sec: SectionProps, M: number, Vabs: number,
   ];
 }
 
-// ---- One level (Stage 1 path, closed form) ------------------------------------------------
+// ---- One level (stiffeners only; closed form, each stiffener on its own span) -----------------
 function oneLevel(ctx: Ctx): Part {
-  const { inputs, rb, n, trib, loadsFor, memberChecks, sideSign, p } = ctx;
-  const { panel, plate, material: mat, stiffeners: st, criteria: cr } = inputs;
-  const L = panel.span_mm;
+  const { inputs, rb, layout, ownLoads, memberChecks, sideSign, p } = ctx;
+  const { plate, material: mat, stiffeners: st, criteria: cr } = inputs;
+  const S = layout.stiffeners;
   const E = mat.E_MPa;
+  const words = boundaryWords(layout);
+  // Stiffeners with the same span, strip and loads are one group (e.g. ±x pairs on a circle).
   const groupsMap = new Map<string, number[]>();
-  for (let k = 1; k <= n; k++) {
-    const key = JSON.stringify({ t: trib[k - 1]!.toPrecision(12), l: loadsFor(k).slice(1) });
-    groupsMap.set(key, [...(groupsMap.get(key) ?? []), k]);
+  for (const sl of S) {
+    const key = JSON.stringify({ L: sl.span.toPrecision(12), b: sl.b.toPrecision(12), w: sl.strip!.bEq.toPrecision(12), l: ownLoads(sl).loads.slice(1) });
+    groupsMap.set(key, [...(groupsMap.get(key) ?? []), sl.k]);
   }
   const members: MemberResult[] = [];
   const warnings: Warning[] = [];
@@ -513,11 +704,13 @@ function oneLevel(ctx: Ctx): Part {
   for (const ks of groupsMap.values()) {
     gi++;
     const k0 = ks[0]!;
+    const sl = S[k0 - 1]!;
+    const L = sl.span;
     const name = ks.length === 1 ? `Stiffener ${k0}` : `Stiffeners ${ks.join(', ')}`;
     const prefix = `m${gi}`;
-    const loads = loadsFor(k0);
-    const tribK = trib[k0 - 1]!;
-    const share = equipmentShare(loads, (ld) => solveBeam(L, 1, st.endCondition, ld));
+    const loads = ownLoads(sl).loads;
+    const tribK = sl.b;
+    const share = equipmentShare(loads, 1, (ld) => solveBeam(L, 1, st.endCondition, ld));
     const eb = effectiveBreadth(st.effectiveBreadth.method, tribK, L, st.endCondition, st.effectiveBreadth.user_mm, share > 0.5, `${prefix}.eb`);
     const sec = computeSection(st.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3);
     const sol = solveBeam(L, E * sec.I, st.endCondition, loads);
@@ -540,11 +733,20 @@ function oneLevel(ctx: Ctx): Part {
       equipmentShare: share,
       deflection: defl,
     });
-    const g = sectionGroup(rb, prefix, `${name}: tributary breadth ${tribK.toFixed(1)} mm, ${st.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends`, eb, sec, E);
+    const g = sectionGroup(
+      rb,
+      prefix,
+      `${name}: ${layout.shape === 'circle' ? `offset |x| = ${Math.abs(sl.pos).toFixed(0)} mm, chord ${L.toFixed(0)} mm, ` : ''}tributary breadth ${tribK.toFixed(1)} mm, ${st.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends`,
+      eb,
+      sec,
+      E,
+      memberGeomSteps(`${prefix}.geo`, sl, layout, p),
+    );
     g.steps.push(...beamSteps(sol, `${prefix}.beam`));
     const Mgov = Math.abs(sol.Mmax.value) >= Math.abs(sol.Mmin.value) ? sol.Mmax.value : sol.Mmin.value;
     g.steps.push(...stressSteps(prefix, sec, Mgov, Math.abs(sol.Vabs.value), sideSign));
     memberWarnings(warnings, name, eb, sec, share, L, ctx, -Math.min(mc.fMax.plate, mc.fMin.plate, 0));
+    shortChordWarning(warnings, ctx, name, L, sec.H_mm, st.spacing_mm);
 
     const r = sol.residuals;
     audits.push({ id: 'AUD-03', title: `${name}: vertical equilibrium R_A + R_B = ΣP`, residual: r.forceRel, tolerance: AUDIT_TOL, pass: r.forceRel <= AUDIT_TOL });
@@ -558,14 +760,15 @@ function oneLevel(ctx: Ctx): Part {
     audits.push({ id: 'AUD-09', title: `${name}: I_NA independent of datum`, residual: datumRel, tolerance: AUDIT_TOL, pass: datumRel <= AUDIT_TOL });
   }
 
-  const applied = appliedTotal(inputs, p);
+  const applied = appliedTotal(inputs, p, layout.area);
   const toStiff = members.reduce((a, m) => a + (m.sol.RA + m.sol.RB) * m.stiffeners.length, 0);
   const delivered = ctx.edgeLoad + toStiff;
   const aud01 = applied > 0 ? Math.abs(applied - delivered) / applied : Math.abs(delivered);
-  audits.unshift({ id: 'AUD-01', title: 'Global: applied load = Σ stiffener reactions + boundary strips', residual: aud01, tolerance: AUDIT_TOL, pass: aud01 <= AUDIT_TOL });
+  audits.unshift({ id: 'AUD-01', title: `Global: applied load = Σ stiffener reactions + ${words.edgeAudit === 'edge strips' ? 'boundary strips' : 'outer segments'}`, residual: aud01, tolerance: AUDIT_TOL, pass: aud01 <= AUDIT_TOL });
 
   let gov: CheckResult | null = null;
   for (const m of members) {
+    const L = m.sol.L;
     const sec2 = computeSection(st.section, m.tributary_mm / 2, plate.t_mm, mat.rho_kg_m3);
     const sol2 = solveBeam(L, E * sec2.I, st.endCondition, m.loads);
     for (const c of memberChecks(m.name, sec2, { ...sol2, supportS: [0, L] }, { value: sol2.vmax.value, limit: L / cr.memberDeflectionRatio }).list) if (!gov || c.U > gov.U) gov = c;
@@ -579,18 +782,18 @@ function oneLevel(ctx: Ctx): Part {
     sensitivity: { title: 'Member checks repeated with b_e = s/2 (Clarkson, Faulkner PDF p. 14)', governing: gov },
     comparison: null,
     ledger: [
-      { label: 'Applied (pressure × area + equipment)', value_N: applied },
+      { label: words.applied, value_N: applied },
       { label: 'Carried by stiffeners', value_N: toStiff },
-      { label: '→ stiffener end A supports (bottom boundary)', value_N: ends },
-      { label: '→ stiffener end B supports (top boundary)', value_N: toStiff - ends },
-      { label: 'Edge strips direct to side boundaries', value_N: ctx.edgeLoad },
+      { label: words.stiffEndA, value_N: ends },
+      { label: words.stiffEndB, value_N: toStiff - ends },
+      { label: words.edge, value_N: ctx.edgeLoad },
     ],
   };
 }
 
-/** Fraction of the peak moment due to equipment (non-pressure) loads; loads[0] is the pressure. */
-function equipmentShare(loads: BeamLoad[], solve: (l: BeamLoad[]) => { Mmax: Extreme; Mmin: Extreme }): number {
-  const eq = loads.slice(1);
+/** Fraction of the peak moment due to the equipment loads (all loads after the first `skip`, up to `nOwn`). */
+function equipmentShare(loads: BeamLoad[], skip: number, solve: (l: BeamLoad[]) => { Mmax: Extreme; Mmin: Extreme }, nOwn = loads.length): number {
+  const eq = loads.slice(skip, nOwn);
   if (eq.length === 0) return 0;
   const t = solve(loads);
   const e = solve(eq);
@@ -638,96 +841,106 @@ function gridResponse(gm: GridMemberResult, first: number, last: number): BeamRe
   };
 }
 
-/** Largest deflection relative to the chord between adjacent support/connection nodes, per span. */
-function relativeDeflection(gm: GridMemberResult, ratio: number): { value: number; x: number; limit: number; U: number } {
-  let best = { value: 0, x: 0, limit: Infinity, U: 0 };
-  for (let i = 0; i + 1 < gm.nodeS.length; i++) {
-    const sa = gm.nodeS[i]!;
-    const sb = gm.nodeS[i + 1]!;
-    const wa = gm.nodeW[i]!;
-    const wb = gm.nodeW[i + 1]!;
-    const chord = (x: number) => wa + ((wb - wa) * (x - sa)) / (sb - sa);
+/** Largest deflection relative to the chord between adjacent supports `sup` (positions along the member). */
+function relativeDeflection(v: (s: number) => number, slope: (s: number) => number, sup: number[], ratio: number): { value: number; x: number; limit: number; U: number } {
+  let best = { value: 0, x: 0, limit: (sup[1]! - sup[0]!) / ratio, U: 0 };
+  for (let i = 0; i + 1 < sup.length; i++) {
+    const sa = sup[i]!;
+    const sb = sup[i + 1]!;
+    const wa = v(sa);
+    const wb = v(sb);
+    const chordV = (x: number) => wa + ((wb - wa) * (x - sa)) / (sb - sa);
     const lim = (sb - sa) / ratio;
     const consider = (x: number) => {
-      const val = gm.v(x) - chord(x);
+      const val = v(x) - chordV(x);
       const U = Math.abs(val) / lim;
       if (U > best.U) best = { value: val, x, limit: lim, U };
     };
     consider((sa + sb) / 2);
-    scanRoots((x) => gm.slope(x) - (wb - wa) / (sb - sa), sa, sb, consider, 128);
+    scanRoots((x) => slope(x) - (wb - wa) / (sb - sa), sa, sb, consider, 128);
   }
   return best;
 }
 
-// ---- Two levels: stiffeners on girders ----------------------------------------------------
-function twoLevel(ctx: Ctx): Part {
-  const { inputs, rb, n, xs, ys, trib, loadsFor, memberChecks, sideSign, p } = ctx;
-  const { panel, plate, material: mat, stiffeners: st, criteria: cr } = inputs;
-  const gi = inputs.girders!;
-  const B = panel.width_mm;
-  const L = panel.span_mm;
+// ---- Several levels: transverses / stiffeners / girders -----------------------------------
+interface ASolution {
+  resp: BeamResponse;
+  slope: (s: number) => number;
+  /** Closed-form solution when the member has no intermediate supports (hand-checkable). */
+  closed: BeamSolution | null;
+  /** Reaction (upward, on the member) at each supporting member, keyed by member id. */
+  reac: Map<number, number>;
+  ends: [number, number];
+}
+
+function multiLevel(ctx: Ctx): Part {
+  const { inputs, rb, layout, ownLoads, memberChecks, sideSign, p } = ctx;
+  const { plate, material: mat, stiffeners: st, criteria: cr } = inputs;
+  const M = layout.members;
   const E = mat.E_MPa;
-  const nG = ys.length;
-  const hinged = gi.stiffenerConnection === 'hinged';
+  const circle = layout.shape === 'circle';
+  const hDir = layout.pressureDir === 'h';
+  const hinged = inputs.girders?.stiffenerConnection === 'hinged';
+  const intercostal = inputs.transverses?.connection === 'intercostal';
+  const words = boundaryWords(layout);
   const warnings: Warning[] = [];
   const checks: CheckResult[] = [];
   const audits: AuditResult[] = [];
   const members: MemberResult[] = [];
 
-  const stiffNodesY = [0, ...ys, L];
-  const solveStiffRigid = (loads: BeamLoad[], EI: number) => {
-    const nodes: GridNode[] = stiffNodesY.map((y) => ({ x: 0, y, wFixed: true }));
-    const g = solveGrid(nodes, [
-      { name: 's', nodes: nodes.map((_, i) => i), EI, loads, fixedStart: st.endCondition === 'FF', fixedEnd: st.endCondition === 'FF', hinges: hinged ? ys.map((_, i) => i + 1) : [] },
-    ]);
-    return { g, gm: g.members[0]! };
+  // ---- Hierarchy (Method A) -----------------------------------------------------------------
+  const order: Family[] = (hDir ? (['transverse', 'stiffener', 'girder'] as Family[]) : (['stiffener', 'girder'] as Family[])).filter((f) => M.some((m) => m.family === f));
+  const rank = (f: Family) => order.indexOf(f);
+  const inA = (m: MemberLine) => rank(m.family) >= 0;
+  /** Members that support m in the series model: crossing members of a higher level. */
+  const supporters = (m: MemberLine) => (inA(m) ? m.crossings.filter((c) => rank(M[c]!.family) > rank(m.family)) : []);
+  const at = (m: MemberLine, other: MemberLine) => other.pos - m.s0;
+  const hingeAt = (m: MemberLine, other: MemberLine) =>
+    (m.family === 'stiffener' && other.family === 'girder' && hinged) || (m.family === 'transverse' && other.family === 'stiffener' && intercostal);
+  const fam = (m: MemberLine) => familyInput(inputs, m.family);
+  const own = M.map((m) => ownLoads(m));
+
+  const solveA = (m: MemberLine, loads: BeamLoad[], EI: number): ASolution => {
+    const sup = supporters(m);
+    const end = fam(m).end;
+    if (sup.length === 0) {
+      const sol = solveBeam(m.span, EI, end, loads);
+      return { resp: { ...sol, supportS: [0, m.span] }, slope: sol.slope, closed: sol, reac: new Map(), ends: [sol.RA, sol.RB] };
+    }
+    const sPos = [0, ...sup.map((c) => at(m, M[c]!)), m.span];
+    const nodes: GridNode[] = sPos.map((s) => ({ x: 0, y: s, wFixed: true }));
+    const hinges = sup.map((c, j) => (hingeAt(m, M[c]!) ? j + 1 : -1)).filter((j) => j > 0);
+    const g = solveGrid(nodes, [{ name: m.name, nodes: nodes.map((_, i) => i), EI, loads, fixedStart: end === 'FF', fixedEnd: end === 'FF', hinges }]);
+    const gm = g.members[0]!;
+    const reac = new Map<number, number>();
+    sup.forEach((c, j) => reac.set(c, g.reactions.get(j + 1)!));
+    return { resp: gridResponse(gm, 0, sPos.length - 1), slope: gm.slope, closed: null, reac, ends: [g.reactions.get(0)!, g.reactions.get(sPos.length - 1)!] };
   };
 
-  // ---- Sections (from rigid-support moment diagrams, which do not depend on EI) -----------
-  const stiffSec: { eb: EffectiveBreadthResult; sec: SectionProps; share: number }[] = [];
-  for (let k = 1; k <= n; k++) {
-    const loads = loadsFor(k);
-    const share = equipmentShare(loads, (ld) => solveStiffRigid(ld, 1).gm);
-    const rigid = solveStiffRigid(loads, 1).gm;
-    const cl = zeroMomentPoints(rigid.M, rigid.Mmax.x, L);
-    const eb = effectiveBreadth(st.effectiveBreadth.method, trib[k - 1]!, L, st.endCondition, st.effectiveBreadth.user_mm, share > 0.5, `s${k}.eb`, cl ?? undefined);
-    stiffSec.push({ eb, sec: computeSection(st.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3), share });
-  }
-  const gLines = [0, ...ys, L];
-  const girderLoadsFor = (g: number): BeamLoad[] =>
-    (inputs.girderLoads ?? [])
-      .filter((ld) => ld.girder === g)
-      .map((ld, j) =>
-        ld.kind === 'point'
-          ? { kind: 'point', P: ld.P_N * ld.factor, a: ld.x_mm, label: ld.label?.trim() || `Equipment ${j + 1}` }
-          : { kind: 'udl', w: ld.w_N_per_mm * ld.factor, x1: ld.x1_mm, x2: ld.x2_mm, label: ld.label?.trim() || `Equipment ${j + 1}` },
-      );
-
-  // ---- Method A: series (rigid supports) ------------------------------------------------
-  const A_stiff = Array.from({ length: n }, (_, i) => solveStiffRigid(loadsFor(i + 1), E * stiffSec[i]!.sec.I));
-  // Reaction from stiffener k at girder g (node index g+1 in the stiffener line)
-  const A_reac = (k: number, g: number) => A_stiff[k - 1]!.g.reactions.get(g + 1)!;
-  const A_girderLoads = (g: number): BeamLoad[] => [
-    ...xs.map((x, i) => ({ kind: 'point' as const, P: A_reac(i + 1, g), a: x, label: `Stiffener ${i + 1}` })),
-    ...girderLoadsFor(g + 1),
-  ];
-  const girdSec: { eb: EffectiveBreadthResult; sec: SectionProps; share: number; breadth: number }[] = [];
-  for (let g = 0; g < nG; g++) {
-    const breadth = (gLines[g + 2]! - gLines[g]!) / 2;
-    const loadsA = A_girderLoads(g);
-    // Stiffener reactions are treated as distributed for the shear-lag rule; only girder equipment counts.
-    const eq = girderLoadsFor(g + 1);
-    let share = 0;
-    if (eq.length) {
-      const tA = solveBeam(B, 1, gi.endCondition, loadsA);
-      const eA = solveBeam(B, 1, gi.endCondition, eq);
-      const mT = Math.max(Math.abs(tA.Mmax.value), Math.abs(tA.Mmin.value));
-      share = mT > 0 ? Math.max(Math.abs(eA.Mmax.value), Math.abs(eA.Mmin.value)) / mT : 0;
+  // Level by level with EI = 1: reactions on rigid supports do not depend on EI, so the transfer
+  // loads, the moment diagrams (for C_L) and the equipment shares are fixed before sections exist.
+  const recv: BeamLoad[][] = M.map(() => []);
+  const sections: { eb: EffectiveBreadthResult; sec: SectionProps; share: number }[] = new Array(M.length);
+  for (const f of order)
+    for (const m of M.filter((mm) => mm.family === f)) {
+      const loadsA = [...own[m.id]!.loads, ...recv[m.id]!];
+      const unit = solveA(m, loadsA, 1);
+      // Equipment share for the shear-lag rule: own equipment only (pressure and transferred member reactions count as distributed).
+      const share = equipmentShare(loadsA, own[m.id]!.nPressure, (ld) => solveA(m, ld, 1).resp, own[m.id]!.loads.length);
+      const cl = m.family === 'girder' ? null : zeroMomentPoints(unit.resp.M, unit.resp.Mmax.x, m.span);
+      const fi = fam(m);
+      const eb = effectiveBreadth(fi.eb.method, m.b, m.span, fi.end, fi.eb.user_mm, share > 0.5, `${m.family[0]}${m.k}.eb`, cl ?? undefined);
+      sections[m.id] = { eb, sec: computeSection(fi.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3), share };
+      for (const [c, R] of unit.reac) recv[c]!.push({ kind: 'point', P: R, a: at(M[c]!, m), label: m.name });
     }
-    const eb = effectiveBreadth(gi.effectiveBreadth.method, breadth, B, gi.endCondition, gi.effectiveBreadth.user_mm, share > 0.5, `g${g + 1}.eb`);
-    girdSec.push({ eb, sec: computeSection(gi.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3), share, breadth });
+  for (const m of M.filter((mm) => !inA(mm))) {
+    // Members outside the series model (transverses when the plating spans to the stiffeners): no Method A loads.
+    const fi = fam(m);
+    const eb = effectiveBreadth(fi.eb.method, m.b, m.span, fi.end, fi.eb.user_mm, false, `${m.family[0]}${m.k}.eb`);
+    sections[m.id] = { eb, sec: computeSection(fi.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3), share: 0 };
   }
-  const A_gird = Array.from({ length: nG }, (_, g) => solveBeam(B, E * girdSec[g]!.sec.I, gi.endCondition, A_girderLoads(g)));
+  const EIof = (m: MemberLine) => E * sections[m.id]!.sec.I;
+  const A: (ASolution | null)[] = M.map((m) => (inA(m) ? solveA(m, [...own[m.id]!.loads, ...recv[m.id]!], EIof(m)) : null));
 
   // ---- Method B: coupled grid -------------------------------------------------------------
   const nodes: GridNode[] = [];
@@ -740,44 +953,59 @@ function twoLevel(ctx: Ctx): Part {
     }
     return nodeId.get(key)!;
   };
-  const gmembers: GridMember[] = [];
-  xs.forEach((x, i) => {
-    const ns = [node(x, 0, true), ...ys.map((y) => node(x, y, false)), node(x, L, true)];
-    gmembers.push({ name: `Stiffener ${i + 1}`, nodes: ns, EI: E * stiffSec[i]!.sec.I, loads: loadsFor(i + 1), fixedStart: st.endCondition === 'FF', fixedEnd: st.endCondition === 'FF', hinges: hinged ? ns.slice(1, -1) : [] });
-  });
-  ys.forEach((y, g) => {
-    const ns = [node(0, y, true), ...xs.map((x) => node(x, y, false)), node(B, y, true)];
-    gmembers.push({ name: `Girder ${g + 1}`, nodes: ns, EI: E * girdSec[g]!.sec.I, loads: girderLoadsFor(g + 1), fixedStart: gi.endCondition === 'FF', fixedEnd: gi.endCondition === 'FF', hinges: [] });
+  /** Node of the crossing between members a and b. */
+  const crossNode = (a: MemberLine, b: MemberLine) => (a.dir === 'v' ? node(a.pos, b.pos, false) : node(b.pos, a.pos, false));
+  const gmembers: GridMember[] = M.map((m) => {
+    const pa = planPoint(m, 0);
+    const pb = planPoint(m, m.span);
+    const inner = m.crossings.map((c) => crossNode(m, M[c]!));
+    const ns = [node(pa.x, pa.y, true), ...inner, node(pb.x, pb.y, true)];
+    const end = fam(m).end;
+    return {
+      name: m.name,
+      nodes: ns,
+      EI: EIof(m),
+      loads: own[m.id]!.loads,
+      fixedStart: end === 'FF',
+      fixedEnd: end === 'FF',
+      hinges: m.crossings.filter((c) => hingeAt(m, M[c]!)).map((c) => crossNode(m, M[c]!)),
+    };
   });
   const Bsol = solveGrid(nodes, gmembers);
+  /** Force delivered by member a onto the node it shares with member b (Method B, downward +). */
+  const transferB = (a: MemberLine, b: MemberLine) => Bsol.members[a.id]!.delivered.get(crossNode(a, b)) ?? 0;
 
   // ---- Member results (Method B governs) ---------------------------------------------------
   const rowsCmp: ComparisonRow[] = [];
   const maxU = (list: CheckResult[]) => list.reduce((a, c) => (c.U > a.U ? c : a), list[0]!);
-  for (let k = 1; k <= n; k++) {
-    const gm = Bsol.members[k - 1]!;
-    const gmDef = gmembers[k - 1]!;
-    const { eb, sec, share } = stiffSec[k - 1]!;
-    const name = `Stiffener ${k}`;
+  const supportS = (m: MemberLine) => [0, ...supporters(m).map((c) => at(m, M[c]!)), m.span];
+  for (const m of M) {
+    const gm = Bsol.members[m.id]!;
+    const gmDef = gmembers[m.id]!;
+    const { eb, sec, share } = sections[m.id]!;
     const resp = gridResponse(gm, gmDef.nodes[0]!, gmDef.nodes[gmDef.nodes.length - 1]!);
-    const rd = relativeDeflection(gm, cr.memberDeflectionRatio);
-    const defl = { value: rd.value, x: rd.x, limit: rd.limit, basis: 'relative to the chord between adjacent supports (girders may deflect)' };
-    const mc = memberChecks(name, sec, resp, defl);
+    const sup = supportS(m);
+    const rd = relativeDeflection(gm.v, gm.slope, sup, cr.memberDeflectionRatio);
+    const basis =
+      sup.length > 2
+        ? `relative to the chord between adjacent supports (${supporters(m).map((c) => PLURAL[M[c]!.family]).filter((v, i, arr) => arr.indexOf(v) === i).join(', ')} may deflect)`
+        : 'absolute (between the end supports)';
+    const defl = { value: rd.value, x: rd.x, limit: rd.limit, basis };
+    const mc = memberChecks(m.name, sec, resp, defl);
     checks.push(...mc.list);
-    // Method A for comparison
-    const aGm = A_stiff[k - 1]!.gm;
-    const aResp = gridResponse(aGm, 0, stiffNodesY.length - 1);
-    const aRd = relativeDeflection(aGm, cr.memberDeflectionRatio);
-    const mA = memberChecks(name, sec, aResp, { value: aRd.value, limit: aRd.limit });
-    const gA = maxU(mA.list);
     const gB = maxU(mc.list);
-    rowsCmp.push({ member: name, UA: gA.U, checkA: gA.title, UB: gB.U, checkB: gB.title });
+    const a = A[m.id];
+    if (a) {
+      const aRd = relativeDeflection(a.resp.v, a.slope, sup, cr.memberDeflectionRatio);
+      const gA = maxU(memberChecks(m.name, sec, a.resp, { value: aRd.value, limit: aRd.limit }).list);
+      rowsCmp.push({ member: m.name, UA: gA.U, checkA: gA.title, UB: gB.U, checkB: gB.title });
+    } else rowsCmp.push({ member: m.name, UA: 0, checkA: 'not in Method A (load sharing only)', UB: gB.U, checkB: gB.title });
     members.push({
-      name,
-      family: 'stiffener',
-      stiffeners: [k],
-      tributary_mm: trib[k - 1]!,
-      loads: loadsFor(k),
+      name: m.name,
+      family: m.family,
+      stiffeners: m.family === 'stiffener' ? [m.k] : [],
+      tributary_mm: m.b,
+      loads: own[m.id]!.loads,
       sol: resp,
       eb,
       section: sec,
@@ -787,171 +1015,173 @@ function twoLevel(ctx: Ctx): Part {
       equipmentShare: share,
       deflection: defl,
     });
-    const longest = Math.max(...stiffNodesY.slice(1).map((y, i) => y - stiffNodesY[i]!));
-    memberWarnings(warnings, name, eb, sec, share, longest, ctx, -Math.min(mc.fMax.plate, mc.fMin.plate, 0));
+    const longest = Math.max(...sup.slice(1).map((s, j) => s - sup[j]!));
+    memberWarnings(warnings, m.name, eb, sec, share, longest, ctx, -Math.min(mc.fMax.plate, mc.fMin.plate, 0));
+    shortChordWarning(warnings, ctx, m.name, m.span, sec.H_mm, m.family === 'stiffener' ? st.spacing_mm : m.b);
+    if (m.family === 'girder' && m.crossings.length === 0)
+      warnings.push({ id: 'EQ-W15', kind: 'informational', target: m.name, message: 'No stiffener crosses this girder (its chord ends before the nearest stiffener); it carries only loads applied to it directly.' });
     const datumRel = Math.abs(sec.I_altDatum - sec.I) / sec.I;
-    audits.push({ id: 'AUD-09', title: `${name}: I_NA independent of datum`, residual: datumRel, tolerance: AUDIT_TOL, pass: datumRel <= AUDIT_TOL });
-  }
-  const girderLoadCmp: { girder: string; A: number; B: number }[] = [];
-  for (let g = 0; g < nG; g++) {
-    const idx = n + g;
-    const gm = Bsol.members[idx]!;
-    const gmDef = gmembers[idx]!;
-    const { eb, sec, share, breadth } = girdSec[g]!;
-    const name = `Girder ${g + 1}`;
-    const resp = gridResponse(gm, gmDef.nodes[0]!, gmDef.nodes[gmDef.nodes.length - 1]!);
-    const defl = { value: gm.vmaxAbs.value, x: gm.vmaxAbs.x, limit: B / cr.memberDeflectionRatio, basis: 'absolute' };
-    const mc = memberChecks(name, sec, resp, defl);
-    checks.push(...mc.list);
-    const aSol = A_gird[g]!;
-    const mA = memberChecks(name, sec, { ...aSol, supportS: [0, ...xs, B] }, { value: aSol.vmax.value, limit: B / cr.memberDeflectionRatio });
-    const gA = maxU(mA.list);
-    const gB = maxU(mc.list);
-    rowsCmp.push({ member: name, UA: gA.U, checkA: gA.title, UB: gB.U, checkB: gB.title });
-    // Load received from stiffeners (B) vs A
-    const recvB = xs.reduce((a, _x, i) => a + (Bsol.members[i]!.delivered.get(gmembers[i]!.nodes[g + 1]!) ?? 0), 0);
-    const recvA = xs.reduce((a, _x, i) => a + A_reac(i + 1, g), 0);
-    girderLoadCmp.push({ girder: name, A: recvA, B: recvB });
-    members.push({
-      name,
-      family: 'girder',
-      stiffeners: [],
-      tributary_mm: breadth,
-      loads: [...gmDef.loads],
-      sol: resp,
-      eb,
-      section: sec,
-      plateFibre: { min: Math.min(mc.fMax.plate, mc.fMin.plate), max: Math.max(mc.fMax.plate, mc.fMin.plate) },
-      flangeFibre: { min: Math.min(mc.fMax.flange, mc.fMin.flange), max: Math.max(mc.fMax.flange, mc.fMin.flange) },
-      tauMax: mc.tau,
-      equipmentShare: share,
-      deflection: defl,
-    });
-    memberWarnings(warnings, name, eb, sec, share, B, ctx, -Math.min(mc.fMax.plate, mc.fMin.plate, 0));
-    const datumRel = Math.abs(sec.I_altDatum - sec.I) / sec.I;
-    audits.push({ id: 'AUD-09', title: `${name}: I_NA independent of datum`, residual: datumRel, tolerance: AUDIT_TOL, pass: datumRel <= AUDIT_TOL });
+    audits.push({ id: 'AUD-09', title: `${m.name}: I_NA independent of datum`, residual: datumRel, tolerance: AUDIT_TOL, pass: datumRel <= AUDIT_TOL });
   }
 
   // ---- Support flexibility (EQ-W4, informational under Method B) -----------------------------
   let flex = 0;
-  for (let k = 1; k <= n; k++) {
-    const gm = Bsol.members[k - 1]!;
-    const own = Math.abs(relativeDeflection(gm, 1).value);
-    const sup = Math.max(...gm.nodeW.map(Math.abs));
-    if (own > 0) flex = Math.max(flex, sup / own);
+  for (const m of M) {
+    const sup = supporters(m);
+    if (!sup.length) continue;
+    const gm = Bsol.members[m.id]!;
+    const own_ = Math.abs(relativeDeflection(gm.v, gm.slope, supportS(m), 1).value);
+    const move = Math.max(...sup.map((c) => Math.abs(gm.v(at(m, M[c]!)))));
+    if (own_ > 0) flex = Math.max(flex, move / own_);
   }
   if (flex > 0.2)
     warnings.push({
       id: 'EQ-W4',
       kind: 'informational',
-      target: 'Girders',
-      message: `Girder deflection reaches ${flex.toFixed(2)} × the stiffeners' own span deflection, so the rigid-support series model (Method A) is not representative; the verdict uses the coupled model (Method B).`,
+      target: 'Supporting members',
+      message: `Supporting members deflect up to ${flex.toFixed(2)} × the supported members' own span deflection, so the rigid-support series model (Method A) is not representative; the verdict uses the coupled model (Method B).`,
+    });
+  if (!hDir && layout.transverses.length)
+    warnings.push({
+      id: 'EQ-W17',
+      kind: 'informational',
+      target: 'Transverse stiffeners',
+      message: 'The plating spans to the stiffeners, so the transverse stiffeners carry no pressure directly: they only share load through the coupled model (Method B). Method A ignores them (one-way independent check).',
     });
 
   // ---- Audits (Method B) -------------------------------------------------------------------
-  const applied = appliedTotal(inputs, p);
+  const applied = appliedTotal(inputs, p, layout.area);
+  const scale = Math.max(applied, 1e-30);
   const Rsum = [...Bsol.reactions.values()].reduce((a, b) => a + b, 0);
   const aud01 = applied > 0 ? Math.abs(applied - (Rsum + ctx.edgeLoad)) / applied : Math.abs(Rsum + ctx.edgeLoad);
-  audits.unshift({ id: 'AUD-01', title: 'Global (Method B): applied load = Σ boundary reactions + edge strips', residual: aud01, tolerance: AUDIT_TOL, pass: aud01 <= AUDIT_TOL });
-  // Level 1: stiffener loads = delivered to boundary + delivered to girders
-  const stiffLoad = Bsol.members.slice(0, n).reduce((a, m) => a + m.totalLoad, 0);
-  let stiffToBoundary = 0;
-  let stiffToGirders = 0;
-  for (let i = 0; i < n; i++)
-    for (const [nid, f] of Bsol.members[i]!.delivered) {
-      if (nodes[nid]!.wFixed) stiffToBoundary += f;
-      else stiffToGirders += f;
+  audits.unshift({ id: 'AUD-01', title: `Global (Method B): applied load = Σ boundary reactions + ${words.edgeAudit}`, residual: aud01, tolerance: AUDIT_TOL, pass: aud01 <= AUDIT_TOL });
+  // Per family: own loads = delivered to the boundary + delivered to other members.
+  const fams = (['transverse', 'stiffener', 'girder'] as Family[]).filter((f) => M.some((m) => m.family === f));
+  const famTotals = new Map<Family, { load: number; toBoundary: number; toMembers: number }>();
+  for (const f of fams) {
+    const t = { load: 0, toBoundary: 0, toMembers: 0 };
+    for (const m of M.filter((mm) => mm.family === f)) {
+      const gm = Bsol.members[m.id]!;
+      t.load += gm.totalLoad;
+      for (const [nid, force] of gm.delivered) {
+        if (nodes[nid]!.wFixed) t.toBoundary += force;
+        else t.toMembers += force;
+      }
     }
-  const scale = Math.max(applied, 1e-30);
-  const aud02a = Math.abs(stiffLoad - stiffToBoundary - stiffToGirders) / scale;
-  audits.push({ id: 'AUD-02', title: 'Level 1 (stiffeners): load in = delivered to boundary + delivered to girders', residual: aud02a, tolerance: AUDIT_TOL, pass: aud02a <= AUDIT_TOL });
-  const girdEq = Bsol.members.slice(n).reduce((a, m) => a + m.totalLoad, 0);
-  let girdToBoundary = 0;
-  let girdAtInter = 0;
-  for (let g = 0; g < nG; g++)
-    for (const [nid, f] of Bsol.members[n + g]!.delivered) {
-      if (nodes[nid]!.wFixed) girdToBoundary += f;
-      else girdAtInter += f;
-    }
-  // Node equilibrium at free intersections: what stiffeners deliver = −what girders deliver there.
-  const aud02b = Math.abs(stiffToGirders + girdEq - girdToBoundary) / scale;
-  audits.push({ id: 'AUD-02', title: 'Level 2 (girders): load from stiffeners + girder loads = girder end reactions', residual: aud02b, tolerance: AUDIT_TOL, pass: aud02b <= AUDIT_TOL });
-  const aud02c = Math.abs(stiffToGirders + girdAtInter) / scale;
-  audits.push({ id: 'AUD-02', title: 'Intersections: force from stiffeners = force taken by girders', residual: aud02c, tolerance: AUDIT_TOL, pass: aud02c <= AUDIT_TOL });
+    famTotals.set(f, t);
+    const r = Math.abs(t.load - t.toBoundary - t.toMembers) / scale;
+    audits.push({ id: 'AUD-02', title: `${PLURAL[f][0]!.toUpperCase()}${PLURAL[f].slice(1)}: own loads = delivered to the boundary + delivered to other members`, residual: r, tolerance: AUDIT_TOL, pass: r <= AUDIT_TOL });
+  }
+  // Node equilibrium at every free intersection: the forces the members deliver there sum to zero.
+  const nodeSum = new Map<number, number>();
+  for (const gm of Bsol.members) for (const [nid, force] of gm.delivered) if (!nodes[nid]!.wFixed) nodeSum.set(nid, (nodeSum.get(nid) ?? 0) + force);
+  const aud02n = Math.max(0, ...[...nodeSum.values()].map((v) => Math.abs(v) / scale));
+  audits.push({ id: 'AUD-02', title: 'Every intersection: force delivered by one member = force taken by the other', residual: aud02n, tolerance: AUDIT_TOL, pass: aud02n <= AUDIT_TOL });
   // Per member equilibrium
   let worst = 0;
-  Bsol.members.forEach((m) => {
-    const dsum = [...m.delivered.values()].reduce((a, b) => a + b, 0);
-    worst = Math.max(worst, Math.abs(dsum - m.totalLoad) / scale);
+  Bsol.members.forEach((gm) => {
+    const dsum = [...gm.delivered.values()].reduce((a, b) => a + b, 0);
+    worst = Math.max(worst, Math.abs(dsum - gm.totalLoad) / scale);
   });
   audits.push({ id: 'AUD-03', title: 'Every member: Σ forces delivered to its nodes = its applied load', residual: worst, tolerance: AUDIT_TOL, pass: worst <= AUDIT_TOL });
-  // AUD-05 independent compatibility: closed-form single-span solutions with the solved transfer forces
+  // AUD-05 independent compatibility: each member without hinges is re-solved in closed form on its
+  // own end supports, with the solved intersection forces as point loads; its deflection at every
+  // intersection must equal the grid displacement there.
   const wScale = Math.max(1e-30, ...Bsol.w.map(Math.abs));
   let comp = 0;
-  for (let g = 0; g < nG; g++) {
-    const gmDef = gmembers[n + g]!;
-    const loadsCF: BeamLoad[] = [
-      ...xs.map((x, i) => ({ kind: 'point' as const, P: Bsol.members[i]!.delivered.get(gmembers[i]!.nodes[g + 1]!) ?? 0, a: x, label: `S${i + 1}` })),
-      ...gmDef.loads,
-    ];
-    const cf = solveBeam(B, gmDef.EI, gi.endCondition, loadsCF);
-    xs.forEach((x, i) => (comp = Math.max(comp, Math.abs(cf.v(x) - Bsol.w[gmDef.nodes[i + 1]!]!) / wScale)));
-  }
-  if (!hinged)
-    for (let i = 0; i < n; i++) {
-      const gmDef = gmembers[i]!;
-      const loadsCF: BeamLoad[] = [
-        ...gmDef.loads,
-        ...ys.map((y, g) => ({ kind: 'point' as const, P: -(Bsol.members[i]!.delivered.get(gmDef.nodes[g + 1]!) ?? 0), a: y, label: `G${g + 1}` })),
-      ];
-      const cf = solveBeam(L, gmDef.EI, st.endCondition, loadsCF);
-      ys.forEach((y, g) => (comp = Math.max(comp, Math.abs(cf.v(y) - Bsol.w[gmDef.nodes[g + 1]!]!) / wScale)));
+  let nComp = 0;
+  let skipped = 0;
+  for (const m of M) {
+    if (!m.crossings.length) continue;
+    if (gmembers[m.id]!.hinges.length) {
+      skipped++;
+      continue;
     }
+    const loadsCF: BeamLoad[] = [...own[m.id]!.loads, ...m.crossings.map((c) => ({ kind: 'point' as const, P: -transferB(m, M[c]!), a: at(m, M[c]!), label: M[c]!.name }))];
+    const cf = solveBeam(m.span, EIof(m), fam(m).end, loadsCF);
+    m.crossings.forEach((c) => (comp = Math.max(comp, Math.abs(cf.v(at(m, M[c]!)) - Bsol.w[crossNode(m, M[c]!)]!) / wScale)));
+    nComp++;
+  }
   audits.push({
     id: 'AUD-05',
-    title: hinged
-      ? 'Compatibility: girder deflection at each stiffener recomputed by closed form (stiffeners hinged: their own check is not applicable)'
-      : 'Compatibility: girder and stiffener deflections at every intersection recomputed independently by closed form',
+    title: `Compatibility: deflections at every intersection recomputed independently by closed form for ${nComp} members${skipped ? ` (${skipped} members with hinges are not re-solved; the members they connect to are)` : ''}`,
     residual: comp,
     tolerance: 1e-6,
     pass: comp <= 1e-6,
   });
   const resTol = Math.max(1e-9, 1e-14 * Bsol.pivotRatio);
   audits.push({ id: 'AUD-06', title: `Solver residual ‖Kd − F‖/‖F‖ (pivot ratio ${Bsol.pivotRatio.toExponential(1)})`, residual: Bsol.residualRel, tolerance: resTol, pass: Bsol.residualRel <= resTol });
-  // Method A global closure
-  const aStiffEnds = A_stiff.reduce((a, s) => a + s.g.reactions.get(0)! + s.g.reactions.get(stiffNodesY.length - 1)!, 0);
-  const aGirdEnds = A_gird.reduce((a, s) => a + s.RA + s.RB, 0);
-  const aud01A = applied > 0 ? Math.abs(applied - (aStiffEnds + aGirdEnds + ctx.edgeLoad)) / applied : 0;
-  audits.push({ id: 'AUD-01', title: 'Global (Method A): applied = stiffener end reactions + girder end reactions + edge strips', residual: aud01A, tolerance: AUDIT_TOL, pass: aud01A <= AUDIT_TOL });
+  // Method A global closure: every series member's end reactions + outboard strips = applied.
+  const aEnds = (f: Family) => M.filter((m) => m.family === f && A[m.id]).reduce((s, m) => s + A[m.id]!.ends[0] + A[m.id]!.ends[1], 0);
+  const aAll = order.reduce((s, f) => s + aEnds(f), 0);
+  const aud01A = applied > 0 ? Math.abs(applied - (aAll + ctx.edgeLoad)) / applied : 0;
+  audits.push({ id: 'AUD-01', title: `Global (Method A): applied = Σ end reactions of ${order.map((f) => PLURAL[f]).join(', ')} + ${words.edgeAudit}`, residual: aud01A, tolerance: AUDIT_TOL, pass: aud01A <= AUDIT_TOL });
+
+  // ---- Comparison of loads into the girders -------------------------------------------------
+  const girderLoadCmp = layout.girders.map((g) => ({
+    girder: g.name,
+    A: g.crossings.reduce((s, c) => s + (A[c]?.reac.get(g.id) ?? 0), 0),
+    B: g.crossings.reduce((s, c) => s + transferB(M[c]!, g), 0),
+  }));
 
   // ---- Record ---------------------------------------------------------------------------------
-  // Representative interior stiffener (most heavily utilised) and every girder.
-  const govStiff = members.filter((m) => m.family === 'stiffener').reduce((a, m) => (memberMaxU(checks, m.name) > memberMaxU(checks, a.name) ? m : a));
-  const kGov = govStiff.stiffeners[0]!;
-  const gs = sectionGroup(rb, 'stiff', `Stiffener section: ${govStiff.name} (governing stiffener), tributary breadth ${govStiff.tributary_mm.toFixed(1)} mm`, govStiff.eb, govStiff.section, E);
-  gs.steps.push({
-    id: 'stiff.A',
-    title: `Method A (rigid supports): ${govStiff.name} reactions on boundaries and girders`,
-    category: 'NUM',
-    ref: 'EQ-22/23',
-    note: `Solved as a ${hinged ? 'chain of simply supported spans (hinged at the girders)' : 'continuous beam'} on rigid supports at y = ${stiffNodesY.map((y) => y.toFixed(0)).join(', ')} mm by the exact direct-stiffness method. Reactions: ${stiffNodesY.map((_y, j) => fmtN(A_stiff[kGov - 1]!.g.reactions.get(j)!)).join(', ')} N.`,
-    result: { value: A_stiff[kGov - 1]!.g.reactions.get(1)!, unit: 'N' },
-  });
-  gs.steps.push(...stressSteps('stiff', govStiff.section, Math.abs(govStiff.sol.Mmax.value) >= Math.abs(govStiff.sol.Mmin.value) ? govStiff.sol.Mmax.value : govStiff.sol.Mmin.value, Math.abs(govStiff.sol.Vabs.value), sideSign));
-  for (let g = 0; g < nG; g++) {
-    const m = members.find((mm) => mm.name === `Girder ${g + 1}`)!;
-    const gg = sectionGroup(rb, `g${g + 1}`, `Girder ${g + 1} at y = ${ys[g]!.toFixed(0)} mm: plate breadth ${m.tributary_mm.toFixed(1)} mm, ${gi.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends`, m.eb, m.section, E);
-    const ga = rb.group(`g${g + 1}A`, `Girder ${g + 1}, Method A (series): stiffener reactions as point loads, Roark closed form (hand-checkable)`);
-    ga.steps.push(...beamSteps(A_gird[g]!, `g${g + 1}.A`));
-    gg.steps.push(...stressSteps(`g${g + 1}`, m.section, Math.abs(m.sol.Mmax.value) >= Math.abs(m.sol.Mmin.value) ? m.sol.Mmax.value : m.sol.Mmin.value, Math.abs(m.sol.Vabs.value), sideSign));
+  const memberMax = (name: string) => memberMaxU(checks, name);
+  for (const f of fams.filter((ff) => ff !== 'girder')) {
+    const list = M.filter((m) => m.family === f);
+    const gov = list.reduce((a, m) => (memberMax(m.name) > memberMax(a.name) ? m : a));
+    const res = members[gov.id]!;
+    const fi = fam(gov);
+    const prefix = f === 'stiffener' ? 'stiff' : 'trans';
+    const g = sectionGroup(
+      rb,
+      prefix,
+      `${PLURAL[f][0]!.toUpperCase()}${PLURAL[f].slice(1)}: ${gov.name} (governing), ${circle ? `chord ${gov.span.toFixed(0)} mm, ` : ''}attached breadth ${gov.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
+      res.eb,
+      res.section,
+      E,
+      memberGeomSteps(`${prefix}.geo`, gov, layout, p),
+    );
+    const a = A[gov.id];
+    if (a) {
+      const sPos = supportS(gov);
+      const sup = supporters(gov);
+      const recvTotal = recv[gov.id]!.reduce((s, l) => s + (l.kind === 'point' ? l.P : 0), 0);
+      g.steps.push({
+        id: `${prefix}.A`,
+        title: `Method A (rigid supports): ${gov.name} reactions on the boundary${sup.length ? ` and on the ${[...new Set(sup.map((c) => PLURAL[M[c]!.family]))].join(', ')}` : ''}`,
+        category: 'NUM',
+        ref: 'EQ-22/23',
+        note: `${recv[gov.id]!.length ? `Receives ${recv[gov.id]!.length} point loads from the level below (Σ ${fmtN(recvTotal)} N, EQ-25). ` : ''}Solved as ${
+          sup.length === 0 ? 'a single span' : sup.some((c) => hingeAt(gov, M[c]!)) ? 'a chain of simply supported spans (hinged at its supports)' : 'a continuous beam'
+        } on rigid supports at s = ${sPos.map((s) => s.toFixed(0)).join(', ')} mm from end A by the exact direct-stiffness method. Reactions: ${[a.ends[0], ...sup.map((c) => a.reac.get(c)!), a.ends[1]].map(fmtN).join(', ')} N.`,
+        result: { value: sup.length ? a.reac.get(sup[0]!)! : a.ends[0], unit: 'N' },
+      });
+    }
+    g.steps.push(...stressSteps(prefix, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
   }
-  const gb = rb.group('B', 'Method B (coupled): all stiffeners and girders in one torsion-free beam grid (verdict basis)');
+  for (const gl of layout.girders) {
+    const res = members[gl.id]!;
+    const fi = fam(gl);
+    const gg = sectionGroup(
+      rb,
+      `g${gl.k}`,
+      `Girder ${gl.k} at y = ${gl.pos.toFixed(0)} mm: ${circle ? `chord ${gl.span.toFixed(0)} mm, ` : ''}plate breadth ${gl.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
+      res.eb,
+      res.section,
+      E,
+    );
+    const ga = rb.group(`g${gl.k}A`, `Girder ${gl.k}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}stiffener reactions as point loads, Roark closed form (hand-checkable)`);
+    ga.steps.push(...beamSteps(A[gl.id]!.closed!, `g${gl.k}.A`));
+    gg.steps.push(...stressSteps(`g${gl.k}`, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
+  }
+  const nInter = M.filter((m) => m.dir === 'v').reduce((a, m) => a + m.crossings.length, 0);
+  const gb = rb.group('B', `Method B (coupled): all ${fams.map((f) => PLURAL[f]).join(', ')} in one torsion-free beam grid (verdict basis)`);
   gb.steps.push({
     id: 'B.model',
     title: 'Coupled model',
     category: 'NUM',
     ref: 'EQ-22/23',
-    note: `${nodes.length} nodes, ${Bsol.dofCount} degrees of freedom; members connected at ${n * nG} intersections, ${hinged ? 'stiffeners hinged at the girders' : 'stiffeners continuous over the girders'}; no torsion (P-06); member neutral-axis offsets ignored (P-08). Exact Euler–Bernoulli elements.`,
+    note: `${nodes.length} nodes, ${Bsol.dofCount} degrees of freedom; members connected at ${nInter} intersections${inputs.girders ? `; stiffeners ${hinged ? 'hinged at' : 'continuous over'} the girders` : ''}${inputs.transverses ? `; transverses ${intercostal ? 'intercostal (hinged at each stiffener)' : 'continuous over the stiffeners'}` : ''}; no torsion (P-06); member neutral-axis offsets ignored (P-08). Exact Euler–Bernoulli elements.`,
   });
   girderLoadCmp.forEach((c, g) =>
     gb.steps.push({
@@ -963,36 +1193,43 @@ function twoLevel(ctx: Ctx): Part {
     }),
   );
 
-  // ---- Sensitivity b_e = s/2 for stiffeners (Method B forces held) ---------------------------
+  // ---- Sensitivity b_e = s/2 for the members the plating spans to (Method B forces held) ----
   let gov: CheckResult | null = null;
-  for (const m of members.filter((mm) => mm.family === 'stiffener')) {
-    const sec2 = computeSection(st.section, m.tributary_mm / 2, plate.t_mm, mat.rho_kg_m3);
-    const scaleDef = m.section.I / sec2.I;
-    for (const c of memberChecks(m.name, sec2, m.sol, { value: m.deflection.value * scaleDef, limit: m.deflection.limit }).list) if (!gov || c.U > gov.U) gov = c;
+  for (const m of M.filter((mm) => mm.strip && mm.family !== 'girder')) {
+    const res = members[m.id]!;
+    const sec2 = computeSection(fam(m).section, m.b / 2, plate.t_mm, mat.rho_kg_m3);
+    const scaleDef = res.section.I / sec2.I;
+    for (const c of memberChecks(m.name, sec2, res.sol, { value: res.deflection.value * scaleDef, limit: res.deflection.limit }).list) if (!gov || c.U > gov.U) gov = c;
   }
+
+  // ---- Ledger (Method B) ------------------------------------------------------------------------
+  const ledger: CalcResult['ledger'] = [{ label: words.applied, value_N: applied }];
+  for (const f of fams) ledger.push({ label: `Applied directly to the ${PLURAL[f]} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load });
+  const pairs: [Family, Family][] = [['transverse', 'stiffener'], ['stiffener', 'girder']];
+  for (const [a, b] of pairs) {
+    const ms = M.filter((m) => m.family === a);
+    if (!ms.length || !M.some((m) => m.family === b)) continue;
+    const v = ms.reduce((s, m) => s + m.crossings.filter((c) => M[c]!.family === b).reduce((t, c) => t + transferB(m, M[c]!), 0), 0);
+    ledger.push({ label: `${PLURAL[a][0]!.toUpperCase()}${PLURAL[a].slice(1)} → ${PLURAL[b]}${hDir || a === 'stiffener' ? '' : ' (net; load sharing)'}`, value_N: v });
+  }
+  for (const f of fams) ledger.push({ label: words.ends(f), value_N: famTotals.get(f)!.toBoundary });
+  ledger.push({ label: words.edge, value_N: ctx.edgeLoad });
 
   return {
     members,
     checks,
     audits,
     warnings,
-    sensitivity: { title: 'Stiffener checks repeated with b_e = s/2 (Clarkson), Method B forces held, deflection scaled by I', governing: gov },
+    sensitivity: gov ? { title: `Checks of the members the plating spans to repeated with b_e = b/2 (Clarkson), Method B forces held, deflection scaled by I`, governing: gov } : null,
     comparison: {
       rows: rowsCmp,
       girderLoads: girderLoadCmp,
       supportFlexibility: flex,
-      girderA: A_gird.map((sol, g) => ({ name: `Girder ${g + 1}`, RA: sol.RA, RB: sol.RB, Mmax: sol.Mmax.value })),
-      stiffenerEndsA_N: aStiffEnds,
+      girderA: layout.girders.map((g) => ({ name: g.name, RA: A[g.id]!.ends[0], RB: A[g.id]!.ends[1], Mmax: A[g.id]!.resp.Mmax.value })),
+      stiffenerEndsA_N: aEnds('stiffener'),
+      levels: order,
     },
-    ledger: [
-      { label: 'Applied (pressure × area + equipment)', value_N: applied },
-      { label: 'Carried by stiffeners', value_N: stiffLoad },
-      { label: '→ stiffener ends at top/bottom boundaries', value_N: stiffToBoundary },
-      { label: '→ girders (from stiffeners)', value_N: stiffToGirders },
-      { label: 'Equipment applied directly to girders', value_N: girdEq },
-      { label: '→ girder ends at side boundaries', value_N: girdToBoundary },
-      { label: 'Edge strips direct to side boundaries', value_N: ctx.edgeLoad },
-    ],
+    ledger,
   };
 }
 
@@ -1003,5 +1240,3 @@ function memberMaxU(checks: CheckResult[], name: string): number {
 function fmtN(x: number): string {
   return Math.abs(x) >= 100 ? x.toFixed(0) : x.toPrecision(4);
 }
-
-

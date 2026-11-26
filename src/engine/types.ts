@@ -1,23 +1,43 @@
-// Input model, schema version 2 (Stage 2: stiffeners optionally supported by level-2 girders,
-// equipment on stiffeners, girders or plating). Version 1 files are migrated in project.ts.
+// Input model, schema version 4.
+// v2 added girders and equipment on girders/plating; v3 replaced `panel` by `boundary` and
+// added the major-bulkhead (circular) template; v4 added transverse stiffeners and the choice
+// of which family the plating spans to. Older files are migrated in project.ts.
 // Internal units: N, mm, MPa (N/mm²), kg. Conversion happens only at the input boundary (units.ts).
 
 export type EndCondition = 'SS' | 'FF';
 export type PlateEdgeCondition = 'clamped' | 'simplySupported';
 export type PressureSide = 'plate' | 'stiffener';
 export type EffectiveBreadthMethod = 'full' | 'user' | 'faulkner';
+export type StructureType = 'minorBulkhead' | 'majorBulkhead';
 
 export type SectionInput =
   | { type: 'T'; hw_mm: number; tw_mm: number; bf_mm: number; tf_mm: number }
   | { type: 'flat'; h_mm: number; t_mm: number };
 
+/** Plan boundary. Coordinates: rectangle from its bottom-left corner; circle from its centre. */
+export type BoundaryInput =
+  | {
+      shape: 'rectangle';
+      /** Width across the stiffeners (stiffeners at x = s, 2s, … < width). */
+      width_mm: number;
+      /** Stiffener span between supporting boundaries (centre-to-centre, P-11). */
+      span_mm: number;
+    }
+  | {
+      shape: 'circle';
+      radius_mm: number;
+      /** true: stiffeners at x = 0, ±s, ±2s …; false: at x = ±s/2, ±3s/2 … (|x| < R). */
+      stiffenerOnCentreline: boolean;
+    };
+
+/** Positions along a member are measured from its end A (bottom end of a stiffener, left end of a girder). */
 export type MemberLoadInput =
   | { kind: 'point'; stiffener: number; P_N: number; x_mm: number; factor: number; label?: string }
   | { kind: 'patch'; stiffener: number; w_N_per_mm: number; x1_mm: number; x2_mm: number; factor: number; label?: string };
 
-/** Level-2 girders spanning the panel width between the side boundaries (schema v2). */
+/** Level-2 girders running across the stiffeners (parallel to x). */
 export interface GirderInput {
-  /** Positions along the stiffener span, measured from stiffener end A (mm). */
+  /** Plan y of each girder: from the bottom boundary (rectangle) or from the centre (circle, may be negative). */
   positions_mm: number[];
   endCondition: EndCondition;
   section: SectionInput;
@@ -26,12 +46,25 @@ export interface GirderInput {
   stiffenerConnection: 'continuous' | 'hinged';
 }
 
+/** Transverse stiffeners: parallel to the girders, crossing the (vertical) stiffeners. Each bay
+ *  between girders, or between a girder and the boundary, is divided into equal parts no longer
+ *  than `spacing_mm`. */
+export interface TransverseInput {
+  spacing_mm: number;
+  endCondition: EndCondition;
+  section: SectionInput;
+  effectiveBreadth: { method: EffectiveBreadthMethod; user_mm?: number };
+  /** Continuous over the stiffeners, or intercostal (fitted between them: hinged at each stiffener). */
+  connection: 'continuous' | 'intercostal';
+}
+
 export type GirderLoadInput =
   | { kind: 'point'; girder: number; P_N: number; x_mm: number; factor: number; label?: string }
   | { kind: 'patch'; girder: number; w_N_per_mm: number; x1_mm: number; x2_mm: number; factor: number; label?: string };
 
-/** Equipment footprint on the plating (route (a)): spread as pressure over the footprint and
- *  routed to the stiffeners by their tributary strips (EQ-26). Local plating is not checked. */
+/** Equipment footprint on the plating (route (a)), in plan coordinates of the boundary: spread as
+ *  pressure over the footprint and routed to the stiffeners by their tributary strips (EQ-26).
+ *  Local plating is not checked. */
 export interface PlateLoadInput {
   P_N: number;
   x1_mm: number;
@@ -43,14 +76,10 @@ export interface PlateLoadInput {
 }
 
 export interface ProjectInputs {
-  structureType: 'minorBulkhead';
+  /** Template: minor bulkhead = rectangular boundary; major bulkhead = circular boundary. */
+  structureType: StructureType;
   title: string;
-  panel: {
-    /** Width across the stiffeners (stiffeners at x = s, 2s, … < width). */
-    width_mm: number;
-    /** Stiffener span between supporting boundaries (centre-to-centre, P-11). */
-    span_mm: number;
-  };
+  boundary: BoundaryInput;
   plate: { t_mm: number; edgeCondition: PlateEdgeCondition };
   material: { E_MPa: number; nu: number; rho_kg_m3: number; sigmaY_MPa: number };
   pressure: { value: number; unit: 'MPa' | 'kPa'; side: PressureSide };
@@ -65,6 +94,10 @@ export interface ProjectInputs {
   /** null = no girders (one-level panel). */
   girders: GirderInput | null;
   girderLoads: GirderLoadInput[];
+  /** null = no transverse stiffeners. */
+  transverses: TransverseInput | null;
+  /** Family the plating spans to (P-05; normally the closer-spaced one). 'transverses' needs transverses. */
+  plateSpansTo: 'stiffeners' | 'transverses';
   plateLoads: PlateLoadInput[];
   criteria: {
     /** σ_allow = fBending · σy (member, both fibres). User-defined, no default. */

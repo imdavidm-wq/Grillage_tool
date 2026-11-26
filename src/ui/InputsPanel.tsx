@@ -1,8 +1,17 @@
 // Stepped input form (01 §12). Values are edited in place on a cloned input object;
 // the calculation runs only when the user presses Run (01 §11).
-import type { ProjectInputs, MemberLoadInput, SectionInput } from '../engine/types';
+import type { ProjectInputs, MemberLoadInput, SectionInput, StructureType } from '../engine/types';
 import type { InputError } from '../engine/validate';
-import { countStiffeners } from '../engine/validate';
+import { buildLayout, stiffenerPositions, type Layout } from '../engine/geometry';
+
+/** Layout for hints and default load positions only; the calculation builds its own. */
+function tryLayout(inp: ProjectInputs): Layout | null {
+  try {
+    return buildLayout(inp);
+  } catch {
+    return null;
+  }
+}
 
 type Update = (fn: (d: ProjectInputs) => void) => void;
 
@@ -44,31 +53,66 @@ function Sel<T extends string>(props: { label: string; value: T; options: [T, st
 
 export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; update: Update; errors: InputError[] }) {
   const sec = inp.stiffeners.section;
-  const n = countStiffeners(inp.panel.width_mm, inp.stiffeners.spacing_mm);
+  const lay = tryLayout(inp);
+  const n = lay ? lay.stiffeners.length : stiffenerPositions(inp).length;
+  const bd = inp.boundary;
+  const circle = bd.shape === 'circle';
   const setSection = (s: SectionInput) => update((d) => void (d.stiffeners.section = s));
+  const setType = (t: StructureType) =>
+    update((d) => {
+      if (t === d.structureType) return;
+      d.structureType = t;
+      d.boundary = t === 'majorBulkhead' ? { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true } : { shape: 'rectangle', width_mm: 3000, span_mm: 2000 };
+      d.memberLoads = [];
+      d.girderLoads = [];
+      d.plateLoads = [];
+      if (d.girders) d.girders.positions_mm = t === 'majorBulkhead' ? [-1200, 1200] : [1000];
+    });
+  /** Span of stiffener k (or girder g) for default load positions; NaN if the layout is not available. */
+  const stiffSpan = (d: ProjectInputs, k: number) => tryLayout(d)?.stiffeners[k - 1]?.span ?? NaN;
+  const girdSpan = (d: ProjectInputs, g: number) => tryLayout(d)?.girders[g - 1]?.span ?? NaN;
+  const midStiffener = lay ? Math.ceil(lay.stiffeners.length / 2) : 1;
   return (
     <div class="card inputs">
       <details open>
         <summary>1 Structure type</summary>
         <div class="body">
-          <label class="field">
-            <span>Type</span>
-            <select disabled>
-              <option>Minor bulkhead (stiffeners, optional girders)</option>
-            </select>
-          </label>
+          <Sel<StructureType>
+            label="Type"
+            value={inp.structureType}
+            options={[['minorBulkhead', 'Minor bulkhead (rectangular)'], ['majorBulkhead', 'Major bulkhead (circular)']]}
+            onChange={setType}
+          />
           <label class="field">
             <span>Title</span>
             <input value={inp.title} onInput={(e) => update((d) => void (d.title = (e.target as HTMLInputElement).value))} />
           </label>
-          <div class="hint">Deck and major bulkhead templates arrive in later stages. Use invented, generic data only (the published tool is public).</div>
+          <div class="hint">
+            Changing the type resets the boundary, girder positions and equipment loads (their coordinates depend on the boundary). The deck template arrives in a later stage. Use
+            invented, generic data only (the published tool is public).
+          </div>
         </div>
       </details>
       <details open>
         <summary>2 Geometry</summary>
         <div class="body">
-          <Num label="Panel width (across stiffeners)" unit="mm" field="panel.width_mm" errors={errors} value={inp.panel.width_mm} onChange={(v) => update((d) => void (d.panel.width_mm = v))} />
-          <Num label="Stiffener span" unit="mm" field="panel.span_mm" errors={errors} value={inp.panel.span_mm} onChange={(v) => update((d) => void (d.panel.span_mm = v))} />
+          {bd.shape === 'rectangle' ? (
+            <>
+              <Num label="Panel width (across stiffeners)" unit="mm" field="boundary.width_mm" errors={errors} value={bd.width_mm} onChange={(v) => update((d) => void ((d.boundary as { width_mm: number }).width_mm = v))} />
+              <Num label="Stiffener span" unit="mm" field="boundary.span_mm" errors={errors} value={bd.span_mm} onChange={(v) => update((d) => void ((d.boundary as { span_mm: number }).span_mm = v))} />
+            </>
+          ) : (
+            <>
+              <Num label="Boundary radius R" unit="mm" field="boundary.radius_mm" errors={errors} value={bd.radius_mm} onChange={(v) => update((d) => void ((d.boundary as { radius_mm: number }).radius_mm = v))} />
+              <Sel
+                label="Stiffener layout"
+                value={bd.stiffenerOnCentreline ? 'on' : 'off'}
+                options={[['on', 'Stiffener on the centre line'], ['off', 'Centre line between stiffeners']]}
+                onChange={(v) => update((d) => void ((d.boundary as { stiffenerOnCentreline: boolean }).stiffenerOnCentreline = v === 'on'))}
+              />
+              <div class="hint">Plan coordinates are measured from the circle centre. Stiffeners run vertically and end at the hull; each spans its own chord c = 2√(R² − x²).</div>
+            </>
+          )}
           <Num label="Plate thickness" unit="mm" field="plate.t_mm" errors={errors} value={inp.plate.t_mm} onChange={(v) => update((d) => void (d.plate.t_mm = v))} />
           <Sel label="Plate panel edges" value={inp.plate.edgeCondition} options={[['clamped', 'Clamped at stiffeners'], ['simplySupported', 'Simply supported']]} onChange={(v) => update((d) => void (d.plate.edgeCondition = v))} />
         </div>
@@ -94,11 +138,25 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
             <LoadRow key={i} i={i} ld={ld} n={n} errors={errors} update={update} />
           ))}
           <div style={{ display: 'flex', gap: '.4rem', flexWrap: 'wrap' }}>
-            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'point', stiffener: 1, P_N: 1000, x_mm: d.panel.span_mm / 2, factor: 1 }))}>+ point on stiffener</button>
-            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'patch', stiffener: 1, w_N_per_mm: 10, x1_mm: 0, x2_mm: d.panel.span_mm / 2, factor: 1 }))}>+ patch on stiffener</button>
-            <button class="small-btn" onClick={() => update((d) => void d.plateLoads.push({ P_N: 5000, x1_mm: d.panel.width_mm * 0.4, x2_mm: d.panel.width_mm * 0.6, y1_mm: d.panel.span_mm * 0.3, y2_mm: d.panel.span_mm * 0.5, factor: 1 }))}>+ footprint on plating</button>
+            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'point', stiffener: midStiffener, P_N: 1000, x_mm: stiffSpan(d, midStiffener) / 2, factor: 1 }))}>+ point on stiffener</button>
+            <button class="small-btn" onClick={() => update((d) => void d.memberLoads.push({ kind: 'patch', stiffener: midStiffener, w_N_per_mm: 10, x1_mm: 0, x2_mm: stiffSpan(d, midStiffener) / 2, factor: 1 }))}>+ patch on stiffener</button>
+            <button
+              class="small-btn"
+              onClick={() =>
+                update((d) => {
+                  const b = d.boundary;
+                  d.plateLoads.push(
+                    b.shape === 'rectangle'
+                      ? { P_N: 5000, x1_mm: b.width_mm * 0.4, x2_mm: b.width_mm * 0.6, y1_mm: b.span_mm * 0.3, y2_mm: b.span_mm * 0.5, factor: 1 }
+                      : { P_N: 5000, x1_mm: b.radius_mm * 0.1, x2_mm: b.radius_mm * 0.3, y1_mm: -b.radius_mm * 0.1, y2_mm: b.radius_mm * 0.1, factor: 1 },
+                  );
+                })
+              }
+            >
+              + footprint on plating
+            </button>
             {inp.girders && (
-              <button class="small-btn" onClick={() => update((d) => void d.girderLoads.push({ kind: 'point', girder: 1, P_N: 5000, x_mm: d.panel.width_mm / 2, factor: 1 }))}>+ point on girder</button>
+              <button class="small-btn" onClick={() => update((d) => void d.girderLoads.push({ kind: 'point', girder: 1, P_N: 5000, x_mm: girdSpan(d, 1) / 2, factor: 1 }))}>+ point on girder</button>
             )}
           </div>
           {inp.plateLoads.map((pl, i) => {
@@ -115,9 +173,9 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
                   <input value={pl.label ?? ''} onInput={(e) => set((l) => void (l.label = (e.target as HTMLInputElement).value))} />
                 </label>
                 <Num label="Total load P" unit="N" field={`${f}.P_N`} errors={errors} value={pl.P_N} onChange={(v) => set((l) => void (l.P_N = v))} />
-                <Num label="x₁ (across stiffeners)" unit="mm" field={`${f}.x1_mm`} errors={errors} value={pl.x1_mm} onChange={(v) => set((l) => void (l.x1_mm = v))} />
+                <Num label={circle ? 'x₁ (from centre, across stiffeners)' : 'x₁ (across stiffeners)'} unit="mm" field={`${f}.x1_mm`} errors={errors} value={pl.x1_mm} onChange={(v) => set((l) => void (l.x1_mm = v))} />
                 <Num label="x₂" unit="mm" field={`${f}.x2_mm`} errors={errors} value={pl.x2_mm} onChange={(v) => set((l) => void (l.x2_mm = v))} />
-                <Num label="y₁ (along span)" unit="mm" field={`${f}.y1_mm`} errors={errors} value={pl.y1_mm} onChange={(v) => set((l) => void (l.y1_mm = v))} />
+                <Num label={circle ? 'y₁ (from centre, along stiffeners)' : 'y₁ (along span)'} unit="mm" field={`${f}.y1_mm`} errors={errors} value={pl.y1_mm} onChange={(v) => set((l) => void (l.y1_mm = v))} />
                 <Num label="y₂" unit="mm" field={`${f}.y2_mm`} errors={errors} value={pl.y2_mm} onChange={(v) => set((l) => void (l.y2_mm = v))} />
                 <Num label="Amplification factor (user)" field={`${f}.factor`} errors={errors} value={pl.factor} onChange={(v) => set((l) => void (l.factor = v))} />
               </div>
@@ -149,7 +207,14 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
         <summary>5 Stiffeners</summary>
         <div class="body">
           <Num label="Spacing s" unit="mm" field="stiffeners.spacing_mm" errors={errors} value={inp.stiffeners.spacing_mm} onChange={(v) => update((d) => void (d.stiffeners.spacing_mm = v))} />
-          <div class="hint">{n} stiffener{n === 1 ? '' : 's'} at x = s, 2s, …</div>
+          <div class="hint">
+            {n} stiffener{n === 1 ? '' : 's'}
+            {circle
+              ? lay
+                ? `, numbered left to right; chords ${Math.round(Math.min(...lay.stiffeners.map((s) => s.span)))} to ${Math.round(Math.max(...lay.stiffeners.map((s) => s.span)))} mm`
+                : ''
+              : ' at x = s, 2s, …'}
+          </div>
           <Sel label="End condition" value={inp.stiffeners.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.stiffeners.endCondition = v))} />
           <Sel
             label="Section type"
@@ -181,7 +246,8 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           )}
         </div>
       </details>
-      <GirdersPanel inp={inp} update={update} errors={errors} />
+      <GirdersPanel inp={inp} update={update} errors={errors} lay={lay} />
+      <TransversesPanel inp={inp} update={update} errors={errors} lay={lay} />
       <details open>
         <summary>6 Acceptance criteria (user-defined)</summary>
         <div class="body">
@@ -236,13 +302,14 @@ function LoadRow({ i, ld, n, errors, update }: { i: number; ld: MemberLoadInput;
   );
 }
 
-function GirdersPanel({ inp, update, errors }: { inp: ProjectInputs; update: Update; errors: InputError[] }) {
+function GirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update: Update; errors: InputError[]; lay: Layout | null }) {
+  const bd = inp.boundary;
   const g = inp.girders;
   const gs = g?.section;
   const setSec = (s: SectionInput) => update((d) => void (d.girders!.section = s));
   return (
     <details open={!!g}>
-      <summary>5b Girders (level 2, optional)</summary>
+      <summary>5b Girders (optional)</summary>
       <div class="body">
         <label class="field">
           <span>Stiffeners supported by girders</span>
@@ -254,7 +321,7 @@ function GirdersPanel({ inp, update, errors }: { inp: ProjectInputs; update: Upd
               update((d) => {
                 if ((e.target as HTMLInputElement).checked)
                   d.girders = {
-                    positions_mm: [d.panel.span_mm / 2],
+                    positions_mm: d.boundary.shape === 'rectangle' ? [d.boundary.span_mm / 2] : [0],
                     endCondition: 'SS',
                     section: { type: 'T', hw_mm: 350, tw_mm: 10, bf_mm: 150, tf_mm: 15 },
                     effectiveBreadth: { method: 'faulkner' },
@@ -272,7 +339,7 @@ function GirdersPanel({ inp, update, errors }: { inp: ProjectInputs; update: Upd
           <>
             <label class="field">
               <span>
-                Positions along stiffener span <span class="unit">[mm, comma-separated]</span>
+                {bd.shape === 'rectangle' ? 'Positions along stiffener span' : 'Offsets y from the centre (− below)'} <span class="unit">[mm, comma-separated]</span>
               </span>
               <input
                 class={errors.some((x) => x.field.startsWith('girders.positions_mm')) ? 'bad' : ''}
@@ -285,7 +352,11 @@ function GirdersPanel({ inp, update, errors }: { inp: ProjectInputs; update: Upd
                 }
               />
             </label>
-            <div class="hint">Each girder spans the panel width ({inp.panel.width_mm} mm) between the side boundaries.</div>
+            <div class="hint">
+              {bd.shape === 'rectangle'
+                ? `Each girder spans the panel width (${bd.width_mm} mm) between the side boundaries.`
+                : `Each girder spans its chord between hull supports${lay && lay.girders.length ? ` (${lay.girders.map((gl) => Math.round(gl.span)).join(', ')} mm, by increasing y)` : ''}; it supports the stiffeners whose chords reach it. Girders are numbered by increasing y.`}
+            </div>
             <Sel label="Girder end condition" value={g.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.girders!.endCondition = v))} />
             <Sel label="Stiffeners at girders" value={g.stiffenerConnection} options={[['continuous', 'Continuous over girders'], ['hinged', 'Hinged (separate spans)']]} onChange={(v) => update((d) => void (d.girders!.stiffenerConnection = v))} />
             <Sel
@@ -315,6 +386,103 @@ function GirdersPanel({ inp, update, errors }: { inp: ProjectInputs; update: Upd
             />
             {g.effectiveBreadth.method === 'user' && (
               <Num label="User b_e (girder)" unit="mm" field="girders.effectiveBreadth.user_mm" errors={errors} value={g.effectiveBreadth.user_mm} onChange={(v) => update((d) => void (d.girders!.effectiveBreadth.user_mm = v))} />
+            )}
+          </>
+        )}
+      </div>
+    </details>
+  );
+}
+
+/** Section dimensions for one member family (T or flat bar). */
+function SectionFields({ sec, prefix, errors, set }: { sec: SectionInput; prefix: string; errors: InputError[]; set: (s: SectionInput) => void }) {
+  return (
+    <>
+      <Sel
+        label="Section"
+        value={sec.type}
+        options={[['T', 'T (web + flange)'], ['flat', 'Flat bar']]}
+        onChange={(v) => set(v === 'T' ? { type: 'T', hw_mm: 120, tw_mm: 8, bf_mm: 60, tf_mm: 10 } : { type: 'flat', h_mm: 120, t_mm: 10 })}
+      />
+      {sec.type === 'T' ? (
+        <>
+          <Num label="Web depth h_w" unit="mm" field={`${prefix}.hw_mm`} errors={errors} value={sec.hw_mm} onChange={(v) => set({ ...sec, hw_mm: v })} />
+          <Num label="Web thickness t_w" unit="mm" field={`${prefix}.tw_mm`} errors={errors} value={sec.tw_mm} onChange={(v) => set({ ...sec, tw_mm: v })} />
+          <Num label="Flange width b_f" unit="mm" field={`${prefix}.bf_mm`} errors={errors} value={sec.bf_mm} onChange={(v) => set({ ...sec, bf_mm: v })} />
+          <Num label="Flange thickness t_f" unit="mm" field={`${prefix}.tf_mm`} errors={errors} value={sec.tf_mm} onChange={(v) => set({ ...sec, tf_mm: v })} />
+        </>
+      ) : (
+        <>
+          <Num label="Bar depth h" unit="mm" field={`${prefix}.h_mm`} errors={errors} value={sec.h_mm} onChange={(v) => set({ ...sec, h_mm: v })} />
+          <Num label="Bar thickness t" unit="mm" field={`${prefix}.t_mm`} errors={errors} value={sec.t_mm} onChange={(v) => set({ ...sec, t_mm: v })} />
+        </>
+      )}
+    </>
+  );
+}
+
+function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update: Update; errors: InputError[]; lay: Layout | null }) {
+  const t = inp.transverses;
+  const closer = t ? (t.spacing_mm < inp.stiffeners.spacing_mm ? 'transverses' : 'stiffeners') : 'stiffeners';
+  return (
+    <details open={!!t}>
+      <summary>5c Transverse stiffeners (optional)</summary>
+      <div class="body">
+        <label class="field">
+          <span>Transverse stiffeners between the girders</span>
+          <input
+            type="checkbox"
+            style={{ justifySelf: 'start', width: 'auto' }}
+            checked={!!t}
+            onChange={(e) =>
+              update((d) => {
+                if ((e.target as HTMLInputElement).checked) {
+                  const sp = d.boundary.shape === 'circle' ? 600 : Math.max(100, Math.round(d.boundary.span_mm / 4 / 50) * 50);
+                  d.transverses = { spacing_mm: sp, endCondition: 'SS', section: { type: 'T', hw_mm: 120, tw_mm: 8, bf_mm: 60, tf_mm: 10 }, effectiveBreadth: { method: 'faulkner' }, connection: 'continuous' };
+                  d.plateSpansTo = sp < d.stiffeners.spacing_mm ? 'transverses' : 'stiffeners';
+                } else {
+                  d.transverses = null;
+                  d.plateSpansTo = 'stiffeners';
+                }
+              })
+            }
+          />
+        </label>
+        {t && (
+          <>
+            <Num label="Maximum spacing" unit="mm" field="transverses.spacing_mm" errors={errors} value={t.spacing_mm} onChange={(v) => update((d) => void (d.transverses!.spacing_mm = v))} />
+            <div class="hint">
+              Parallel to the girders. Each bay between girders (or a girder and the boundary) is divided equally
+              {lay ? `: ${lay.transverses.length} transverse${lay.transverses.length === 1 ? '' : 's'}` : ''}.
+            </div>
+            <Sel
+              label="Plating spans to"
+              value={inp.plateSpansTo}
+              options={[['transverses', 'Transverse stiffeners'], ['stiffeners', 'Stiffeners (transverses share load)']]}
+              onChange={(v) => update((d) => void (d.plateSpansTo = v))}
+            />
+            <div class="hint">
+              {inp.plateSpansTo === 'transverses'
+                ? 'Load path: plating → transverses → stiffeners → girders → boundary (three levels in series for Method A).'
+                : 'Transverses carry no pressure directly; they share load with the stiffeners in the coupled model (Method B) only.'}
+              {inp.plateSpansTo !== closer ? ` Note: the ${closer} are the closer-spaced family, which the plating normally spans to (P-05).` : ''}
+            </div>
+            <Sel label="End condition" value={t.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.transverses!.endCondition = v))} />
+            <Sel
+              label="At the stiffeners"
+              value={t.connection}
+              options={[['continuous', 'Continuous through'], ['intercostal', 'Intercostal (hinged)']]}
+              onChange={(v) => update((d) => void (d.transverses!.connection = v))}
+            />
+            <SectionFields sec={t.section} prefix="transverses.section" errors={errors} set={(s) => update((d) => void (d.transverses!.section = s))} />
+            <Sel
+              label="Effective breadth"
+              value={t.effectiveBreadth.method}
+              options={[['faulkner', 'Faulkner Eq. (1), capped'], ['full', 'Full tributary breadth'], ['user', 'User value']]}
+              onChange={(v) => update((d) => void (d.transverses!.effectiveBreadth = v === 'user' ? { method: v, user_mm: d.transverses!.spacing_mm / 2 } : { method: v }))}
+            />
+            {t.effectiveBreadth.method === 'user' && (
+              <Num label="User b_e" unit="mm" field="transverses.effectiveBreadth.user_mm" errors={errors} value={t.effectiveBreadth.user_mm} onChange={(v) => update((d) => void (d.transverses!.effectiveBreadth.user_mm = v))} />
             )}
           </>
         )}

@@ -16,3 +16,10 @@ coverage/
 references/_index/strength-of-materials*.txt
 references/_index/Roark*.txt
 references/_index/Timoshenko*.txt
+
+# Open-access reference PDFs, page excerpts and their extracted text: kept local only
+# (decided before the first push, 2026-11-26; proposal 04 §2). Never committed to history.
+references/core_mechanics/*.pdf
+references/ship_structures/*.pdf
+references/ship_structures/excerpts/
+references/_index/*.txt

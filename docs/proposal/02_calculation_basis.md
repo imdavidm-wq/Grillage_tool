@@ -266,6 +266,38 @@ non-numeric or blank values.
 | EQ-31 | Area of a strip of the circle between offsets d₁ < d₂: A = F(d₂) − F(d₁), with F(d) = d√(R²−d²) + R² arcsin(d/R) | DER (∫ c(d) dd) | Gives the exact tributary area per member, and AUD-04 closure = πR² |
 | EQ-32 | Members of a family supported between higher-level members or the boundary: span segments from line–line and line–circle intersections | DER | |
 | IDL | The hull is a rigid line support; each member's end at the hull is SS or fixed (user) | IDL | Limitation 1 in 01 §8 |
+| EQ-33 | Line load on a stiffener: the pressure on its strip (EQ-31) spread uniformly along its chord, w = p·A/c = p·b̄. For a rectangle b̄ = s (EQ-16) | IDL | Added at Stage 3. Chosen so that Σ member loads + outer segments = p·πR² exactly (AUD-01/AUD-04 close against the real plating load). Strip = half-way to the neighbouring stiffener, or half-way to the circle at \|x\| = R for the outer stiffeners; plating outboard of that goes straight to the hull. Nominal b (not b̄) is used for effective breadth. Alternative considered: w = p·s over the chord (not conservative or unconservative consistently; up to ~1% load error per strip and does not close against p·πR²) |
+| P-18 | Members on a circular boundary are straight chords ending at the hull (rigid line support, P-09) | IDL | Stage 3 |
+| P-19 | Load routing EQ-33 | IDL | Stage 3 |
+| P-20 | Plate panels next to the hull are checked as rectangles: bay width on the centre line (the widest point) × segment of the longer bounding stiffener | IDL | Stage 3; informational warning EQ-W14 |
+
+Warnings added at Stage 3: **EQ-W6** implemented as specified (applicability; for girders the
+"spacing" is the girder plate breadth); **EQ-W14** (informational) non-rectangular panels idealised
+(P-20); **EQ-W15** (informational) a girder crossed by no stiffener. Geometry refused with a
+controlled INPUT ERROR: \|y\| ≥ R for a girder; a girder within 1 mm (NUM) of a stiffener end;
+footprints outside the circle or beyond the ends of a stiffener they load.
+
+**Transverse stiffeners (added 2026-11-26 at the engineering lead's request).** A third member
+family, parallel to the girders and crossing the (vertical) stiffeners, available for both
+boundaries. Each bay between girders, or a girder and the boundary, is divided equally at a spacing
+no larger than the input value. Continuous over the stiffeners, or intercostal (hinged at each).
+
+| ID | Idealisation | Cat. | Notes |
+|---|---|---|---|
+| P-21 | Plating spans to the transverses (normally when they are the closer-spaced family, P-05). Pressure strips run across y between all parallel plate supports, so the girders take the pressure on their own strips too. Method A: plating → transverses → stiffeners → girders → boundary, each level on rigid supports at the next (EQ-25) | IDL | Three-level series path (V-H3) |
+| P-22 | Plating spans to the stiffeners. Transverses carry no pressure; they share load only in Method B (coupled grid). Method A ignores them, i.e. it is the one-way independent check of the brief | IDL | Informational warning EQ-W17 |
+| — | Attached-plate breadth of a horizontal member = half-way to the neighbouring parallel members (girders and transverses) or the boundary. Adding transverses therefore reduces a girder's attached breadth | IDL | Plating is not counted twice |
+| — | Plate-compression warning EQ-W2 uses the short side of the plate panels, min(stiffener spacing, transverse spacing) | IDL | Unchanged when there are no transverses |
+
+Method B couples all families in one torsion-free grid (EQ-22/23). AUD-05 now re-solves every
+member without hinges in closed form with its solved intersection forces; AUD-02 checks each family
+(own loads = to boundary + to other members) and node equilibrium at every intersection.
+**EQ-W16** (informational): a crossing within 1 mm (NUM) of a member end at the boundary is treated
+as both members ending at the boundary there, rather than refused, because transverse positions are
+generated and cannot be nudged by the user.
+
+**Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
+and the η comparison remain Stage 4.
 
 ## J. Numerical, quick design and search
 

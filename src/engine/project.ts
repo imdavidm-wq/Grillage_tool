@@ -7,7 +7,7 @@ import { validateInputs } from './validate';
 import { ENGINE_VERSION } from './run';
 
 export const PROJECT_FORMAT = 'grillage-tool-project';
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 4;
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
@@ -41,6 +41,20 @@ const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
   1: (inputs) => {
     if (typeof inputs !== 'object' || inputs === null) return inputs;
     return { ...(inputs as Record<string, unknown>), girders: null, girderLoads: [], plateLoads: [] };
+  },
+  // v2 → v3: `panel` replaced by `boundary` (rectangle or circle) in Stage 3. A v2 project is a
+  // rectangular minor bulkhead, so the panel becomes a rectangular boundary; nothing else changes.
+  2: (inputs) => {
+    if (typeof inputs !== 'object' || inputs === null) return inputs;
+    const { panel, ...rest } = inputs as Record<string, unknown>;
+    if (typeof panel !== 'object' || panel === null) return inputs;
+    const p = panel as Record<string, unknown>;
+    return { ...rest, boundary: { shape: 'rectangle', width_mm: p.width_mm, span_mm: p.span_mm } };
+  },
+  // v3 → v4: transverse stiffeners introduced. A v3 project has none, and its plating spans to the stiffeners.
+  3: (inputs) => {
+    if (typeof inputs !== 'object' || inputs === null) return inputs;
+    return { ...(inputs as Record<string, unknown>), transverses: null, plateSpansTo: 'stiffeners' };
   },
 };
 
@@ -84,8 +98,11 @@ function checkShape(x: unknown): string[] {
   const errs: string[] = [];
   const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
   if (!isObj(x)) return ['inputs: missing or not an object.'];
-  if (x.structureType !== 'minorBulkhead') errs.push('inputs.structureType: must be "minorBulkhead" in this version.');
-  for (const k of ['panel', 'plate', 'material', 'pressure', 'stiffeners', 'criteria'])
+  if (x.structureType !== 'minorBulkhead' && x.structureType !== 'majorBulkhead')
+    errs.push('inputs.structureType: must be "minorBulkhead" or "majorBulkhead" in this version.');
+  if (isObj(x.boundary) && x.boundary.shape !== 'rectangle' && x.boundary.shape !== 'circle')
+    errs.push('inputs.boundary.shape: must be "rectangle" or "circle".');
+  for (const k of ['boundary', 'plate', 'material', 'pressure', 'stiffeners', 'criteria'])
     if (!isObj(x[k])) errs.push(`inputs.${k}: missing or not an object.`);
   if (!Array.isArray(x.memberLoads)) errs.push('inputs.memberLoads: missing or not a list.');
   if (!Array.isArray(x.girderLoads)) errs.push('inputs.girderLoads: missing or not a list.');
@@ -96,6 +113,13 @@ function checkShape(x: unknown): string[] {
       if (!Array.isArray(x.girders.positions_mm)) errs.push('inputs.girders.positions_mm: missing or not a list.');
       if (!isObj(x.girders.section)) errs.push('inputs.girders.section: missing or not an object.');
       if (!isObj(x.girders.effectiveBreadth)) errs.push('inputs.girders.effectiveBreadth: missing or not an object.');
+    }
+  }
+  if (x.transverses !== null) {
+    if (!isObj(x.transverses)) errs.push('inputs.transverses: must be null or an object.');
+    else {
+      if (!isObj(x.transverses.section)) errs.push('inputs.transverses.section: missing or not an object.');
+      if (!isObj(x.transverses.effectiveBreadth)) errs.push('inputs.transverses.effectiveBreadth: missing or not an object.');
     }
   }
   if (isObj(x.stiffeners)) {

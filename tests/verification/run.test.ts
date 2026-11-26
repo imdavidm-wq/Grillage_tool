@@ -12,7 +12,7 @@ describe('B1 / V-N1 pressure to line load, unit conversion (class I/M, T0)', () 
     const inp = clone(exampleInputs());
     inp.pressure = { value: 100, unit: 'kPa', side: 'plate' };
     inp.stiffeners.spacing_mm = 600;
-    inp.panel.width_mm = 3000;
+    (inp.boundary as { width_mm: number }).width_mm = 3000;
     inp.memberLoads = [];
     const r = runCalculation(inp);
     expect(r.p_MPa).toBe(0.1);
@@ -29,7 +29,7 @@ describe('V-L2 / AUD-01 / AUD-04 conservation (class Q, T3)', () => {
   });
   it('uneven last bay (width not a multiple of spacing) still closes', () => {
     const inp = clone(exampleInputs());
-    inp.panel.width_mm = 3170;
+    (inp.boundary as { width_mm: number }).width_mm = 3170;
     const r = runCalculation(inp);
     expect(r.audits.every((a) => a.pass)).toBe(true);
     expect(r.edgeStrips_mm[1]).toBeCloseTo((3170 - 3000) / 2, 9);
@@ -60,13 +60,13 @@ describe('V-L4 amplification factor applied exactly once (class S/Q)', () => {
 
 describe('B14 controlled errors (class X)', () => {
   const bad: [string, (i: ProjectInputs) => void][] = [
-    ['zero span', (i) => (i.panel.span_mm = 0)],
+    ['zero span', (i) => ((i.boundary as { span_mm: number }).span_mm = 0)],
     ['negative thickness', (i) => (i.plate.t_mm = -8)],
     ['zero spacing', (i) => (i.stiffeners.spacing_mm = 0)],
     ['spacing ≥ width', (i) => (i.stiffeners.spacing_mm = 3000)],
     ['zero modulus', (i) => (i.material.E_MPa = 0)],
     ['NaN input', (i) => (i.material.sigmaY_MPa = NaN)],
-    ['blank (null) input', (i) => ((i.panel as unknown as Record<string, unknown>).width_mm = null)],
+    ['blank (null) input', (i) => ((i.boundary as unknown as Record<string, unknown>).width_mm = null)],
     ['point load outside span', (i) => (i.memberLoads = [{ kind: 'point', stiffener: 1, P_N: 1, x_mm: 2500, factor: 1 }])],
     ['patch x2 ≤ x1', (i) => (i.memberLoads = [{ kind: 'patch', stiffener: 1, w_N_per_mm: 1, x1_mm: 900, x2_mm: 900, factor: 1 }])],
     ['patch outside span', (i) => (i.memberLoads = [{ kind: 'patch', stiffener: 1, w_N_per_mm: 1, x1_mm: 1500, x2_mm: 2100, factor: 1 }])],

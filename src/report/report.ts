@@ -28,6 +28,10 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-22/23': 'Direct-stiffness beam grid (EQ-22, EQ-23).',
   'EQ-25': 'Statics: reactions from equilibrium; reactions of one level applied as point loads on the next.',
   'EQ-26': 'Equipment footprint on plating spread as pressure over the footprint and routed by tributary strips (idealisation).',
+  'EQ-30': 'Chord of a straight member crossing a circle, c = 2√(R² − d²) (derived, Pythagoras).',
+  'EQ-31': 'Area of the circle between two parallel lines, A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² arcsin(d/R) (derived, ∫ c(d) dd).',
+  'EQ-32': 'Member segments from line–line and line–circle intersections (derived geometry).',
+  'EQ-33': 'Strip pressure load p·A spread uniformly over the member chord: w = p·A/c (idealisation; equals p·s for a rectangle).',
   'EQ-35': 'Roark 7th ed. Table 11.4 case 1a (all edges simply supported), printed p. 502.',
   'EQ-36': 'Roark 7th ed. Table 11.4 case 8a (all edges fixed), printed p. 508.',
   'EQ-37': 'Linear interpolation of tabulated plate coefficients (numerical method).',
@@ -58,6 +62,13 @@ const ASSUMPTIONS_STAGE1: [string, string][] = [
   ['—', 'Equipment loads act on the named stiffener, in the same direction as the pressure; local plating under equipment is not checked.'],
 ];
 
+/** Additional idealisations for a circular boundary (02 §I). */
+const ASSUMPTIONS_CIRCLE: [string, string][] = [
+  ['P-18', 'Circular boundary: members are straight chords ending at the hull, which is a rigid line support (P-09); in-plane hull effects are excluded (01 §8 item 1).'],
+  ['P-19', 'Each stiffener carries exactly the pressure on its own strip (EQ-31), spread uniformly along its chord (EQ-33); the plating outboard of the outer strips goes directly to the hull.'],
+  ['P-20', 'Plate panels next to the hull are idealised as rectangles: bay width on the centre line × segment of the longer bounding stiffener.'],
+];
+
 export function unitHtml(u: string): string {
   return escapeHtml(u).replace(/\^2/g, '²').replace(/\^3/g, '³').replace(/\^4/g, '⁴');
 }
@@ -86,6 +97,15 @@ function stepHtml(st: Step, n: string): string {
   return parts.join('');
 }
 
+function structureText(r: CalcResult): string {
+  const lv = r.comparison?.levels;
+  const names: Record<string, string> = { transverse: 'transverse stiffeners', stiffener: 'stiffeners', girder: 'girders' };
+  const fams = [r.inputs.transverses ? 'transverse stiffeners' : '', 'stiffeners', r.inputs.girders ? 'girders' : ''].filter(Boolean).join(', ');
+  const path = lv ? `${lv.length} level${lv.length > 1 ? 's' : ''} in series (${lv.map((f) => names[f]).join(' → ')})` : 'one level';
+  const base = r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : 'Minor bulkhead / deck, rectangular boundary';
+  return `${base}: ${fams}; ${path}`;
+}
+
 export function reportBody(r: CalcResult, generatedAt: Date): string {
   const inp = r.inputs;
   const inputHash = hashString(JSON.stringify(inp));
@@ -96,7 +116,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
 <h1>${escapeHtml(inp.title || 'Untitled')}</h1>
 <p class="disclaimer">PRELIMINARY DESIGN TOOL — concept-design exploration only. Not a substitute for finite-element analysis or design substantiation. No compliance with any design standard is claimed.</p>
 <table class="meta"><tr><td>Tool / engine version</td><td>${escapeHtml(r.engineVersion)}</td><td>Generated</td><td>${escapeHtml(generatedAt.toISOString())}</td></tr>
-<tr><td>Structure type</td><td>${r.inputs.girders ? `Minor bulkhead, two levels (stiffeners on ${r.inputs.girders.positions_mm.length} girder${r.inputs.girders.positions_mm.length > 1 ? "s" : ""})` : "Minor bulkhead (one level)"}</td><td>Input hash</td><td><code>${inputHash}</code></td></tr>
+<tr><td>Structure type</td><td>${structureText(r)}</td><td>Input hash</td><td><code>${inputHash}</code></td></tr>
 <tr><td>Prepared by</td><td class="blank"></td><td>Checked by</td><td class="blank"></td></tr></table>
 <div class="banner ${statusClass}">${escapeHtml(r.verdict)}</div>
 </header>`);
@@ -117,7 +137,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   if (r.status === 'CALCULATION INVALID')
     h.push('<p class="invalid-text">One or more audit checks failed (section 6). No PASS/FAIL verdict is given.</p>');
   h.push(
-    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg${r.mass.girders_kg > 0 ? `; girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
+    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg${r.mass.transverses_kg > 0 ? `; transverse stiffeners ${fmt(r.mass.transverses_kg, 3)} kg` : ""}${r.mass.girders_kg > 0 ? `; girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
   );
 
   // 2 Inputs
@@ -128,8 +148,11 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     sec.type === 'T'
       ? `T: web ${sec.hw_mm} × ${sec.tw_mm} mm, flange ${sec.bf_mm} × ${sec.tf_mm} mm`
       : `Flat bar ${sec.h_mm} × ${sec.t_mm} mm`;
+  const bd = inp.boundary;
   const rows: [string, string][] = [
-    ['Panel width × stiffener span', `${inp.panel.width_mm} × ${inp.panel.span_mm} mm`],
+    bd.shape === 'rectangle'
+      ? ['Panel width × stiffener span', `${bd.width_mm} × ${bd.span_mm} mm`]
+      : ['Circular boundary', `radius R = ${bd.radius_mm} mm (origin at the centre); ${bd.stiffenerOnCentreline ? 'a stiffener on the centre line' : 'centre line midway between two stiffeners'}`],
     ['Plate thickness; panel edge condition', `${inp.plate.t_mm} mm; ${inp.plate.edgeCondition === 'clamped' ? 'clamped (P-10)' : 'simply supported'}`],
     ['Material', `E = ${inp.material.E_MPa} MPa, ν = ${inp.material.nu}, ρ = ${inp.material.rho_kg_m3} kg/m³, σy = ${inp.material.sigmaY_MPa} MPa`],
     ['Pressure', `${inp.pressure.value} ${inp.pressure.unit}, acting on the ${inp.pressure.side === 'plate' ? 'plated' : 'stiffener'} side`],
@@ -149,9 +172,18 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     const gs = g.section;
     const gsTxt = gs.type === 'T' ? `T: web ${gs.hw_mm} × ${gs.tw_mm} mm, flange ${gs.bf_mm} × ${gs.tf_mm} mm` : `Flat bar ${gs.h_mm} × ${gs.t_mm} mm`;
     h.push(
-      `<tr><th>Girders (level 2)</th><td>${escapeHtml(`at y = ${g.positions_mm.join(', ')} mm from stiffener end A; span ${inp.panel.width_mm} mm, ${g.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${gsTxt}; stiffeners ${g.stiffenerConnection} at the girders; effective breadth ${g.effectiveBreadth.method}`)}</td></tr>`,
+      `<tr><th>Girders (level 2)</th><td>${escapeHtml(`at y = ${g.positions_mm.join(', ')} mm ${bd.shape === 'rectangle' ? `from the bottom boundary; span ${bd.width_mm} mm` : 'from the centre; spans = chords (section 4)'}, ${g.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${gsTxt}; stiffeners ${g.stiffenerConnection} at the girders; effective breadth ${g.effectiveBreadth.method}`)}</td></tr>`,
     );
   }
+  if (inp.transverses) {
+    const t = inp.transverses;
+    const ts = t.section;
+    const tsTxt = ts.type === 'T' ? `T: web ${ts.hw_mm} × ${ts.tw_mm} mm, flange ${ts.bf_mm} × ${ts.tf_mm} mm` : `Flat bar ${ts.h_mm} × ${ts.t_mm} mm`;
+    h.push(
+      `<tr><th>Transverse stiffeners</th><td>${escapeHtml(`spacing ≤ ${t.spacing_mm} mm (each bay between girders/boundary divided equally); ${t.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${tsTxt}; ${t.connection === 'intercostal' ? 'intercostal (hinged at each stiffener)' : 'continuous over the stiffeners'}; effective breadth ${t.effectiveBreadth.method}`)}</td></tr>`,
+    );
+  }
+  h.push(`<tr><th>Plating spans to (P-05)</th><td>${inp.plateSpansTo === 'transverses' ? 'transverse stiffeners (and the parallel girders, P-21)' : 'stiffeners'}</td></tr>`);
   for (const ld of inp.girderLoads ?? []) {
     const d = ld.kind === 'point' ? `Point ${ld.P_N} N at x = ${ld.x_mm} mm × factor ${ld.factor}` : `Patch ${ld.w_N_per_mm} N/mm from ${ld.x1_mm} to ${ld.x2_mm} mm × factor ${ld.factor}`;
     h.push(`<tr><th>Equipment on girder ${ld.girder}${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(d)}</td></tr>`);
@@ -168,11 +200,34 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
 
   // 3 Assumptions
   h.push('<h2>3 Active assumptions and idealisations</h2><table class="grid">');
-  for (const [id, t] of ASSUMPTIONS_STAGE1) h.push(`<tr><th>${id}</th><td>${escapeHtml(t)}</td></tr>`);
+  const extra: [string, string][] = [];
+  if (inp.transverses)
+    extra.push(
+      inp.plateSpansTo === 'transverses'
+        ? ['P-21', 'The plating spans to the transverse stiffeners. Girders are parallel to them and are plate supports too, so each girder takes the pressure on its own strip. Method A load path: plating → transverses → stiffeners → girders → boundary.']
+        : ['P-22', 'The plating spans to the stiffeners. The transverse stiffeners carry no pressure directly; they share load only through the coupled model (Method B). Method A ignores them.'],
+    );
+  for (const [id, t] of [...ASSUMPTIONS_STAGE1, ...(bd.shape === 'circle' ? ASSUMPTIONS_CIRCLE : []), ...extra]) h.push(`<tr><th>${id}</th><td>${escapeHtml(t)}</td></tr>`);
   h.push('</table><p class="small">Evidence categories: ' + Object.entries(CATEGORY_LABEL).map(([k, v]) => `<span class="cat cat-${k}">${k}</span> ${escapeHtml(v)}`).join(' · ') + '</p>');
 
   // 4 Calculations
   h.push('<h2>4 Calculations</h2>');
+  const lay = r.layout;
+  if (lay && (lay.shape === 'circle' || lay.transverses.length || lay.pressureDir === 'h')) {
+    const circ = lay.shape === 'circle';
+    h.push(
+      `<h3>Member geometry (${circ ? 'circular boundary, origin at the centre' : 'rectangular boundary, origin at the bottom-left corner'})</h3><p class="small">${circ ? 'Chord c = 2√(R² − d²) (EQ-30); strip area A by EQ-31; line load w = p·A/c (EQ-33). ' : ''}Strips are given only for the members the plating spans to (${lay.pressureDir === 'v' ? 'the stiffeners' : 'the transverse stiffeners and girders'}). Positions along a member are measured from its end A (lower end of a vertical member, left end of a horizontal one).</p>`,
+    );
+    h.push(`<table class="grid"><tr><th>Member</th><th>Offset (mm)</th><th>${circ ? 'Chord c' : 'Span'} (mm)</th><th>Attached b (mm)</th><th>Strip (mm)</th><th>A (mm²)</th><th>b̄ = A/c (mm)</th><th>w (N/mm)</th><th>Crossed by</th></tr>`);
+    for (const m of lay.members) {
+      const s = m.strip;
+      h.push(
+        `<tr><td>${escapeHtml(m.name)}</td><td>${m.dir === 'v' ? 'x' : 'y'} = ${fmt(m.pos)}</td><td>${fmt(m.span, 5)}</td><td>${fmt(m.b)}</td><td>${s ? `${fmt(s.lo)} to ${fmt(s.hi)}` : '—'}</td><td>${s ? fmt(s.area, 5) : '—'}</td><td>${s ? fmt(s.bEq) : '—'}</td><td>${s ? fmt(r.p_MPa * s.bEq) : '—'}</td><td>${m.crossings.length}</td></tr>`,
+      );
+    }
+    h.push(`<tr><td colspan="5">${circ ? 'Outer segments (to the hull)' : 'Edge strips (to the boundary)'}</td><td>${fmt(lay.edge.areaLo, 5)} + ${fmt(lay.edge.areaHi, 5)}</td><td colspan="3"></td></tr>`);
+    h.push(`<tr><td colspan="5">Total (= ${circ ? 'πR²' : 'panel area'})</td><td>${fmt(lay.area, 6)}</td><td colspan="3"></td></tr></table>`);
+  }
   r.groups.forEach((g, gi) => {
     h.push(`<h3>4.${gi + 1} ${escapeHtml(g.title)}</h3>`);
     g.steps.forEach((s, si) => h.push(stepHtml(s, `4.${gi + 1}.${si + 1}`)));
@@ -204,7 +259,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     );
     h.push('<table class="grid"><tr><th>Girder</th><th>Load from stiffeners, A (kN)</th><th>B (kN)</th><th>B / A</th></tr>');
     for (const g of r.comparison.girderLoads)
-      h.push(`<tr><td>${escapeHtml(g.girder)}</td><td>${fmt(g.A / 1000, 4)}</td><td>${fmt(g.B / 1000, 4)}</td><td>${fmt(g.B / g.A, 3)}</td></tr>`);
+      h.push(`<tr><td>${escapeHtml(g.girder)}</td><td>${fmt(g.A / 1000, 4)}</td><td>${fmt(g.B / 1000, 4)}</td><td>${g.A !== 0 ? fmt(g.B / g.A, 3) : '—'}</td></tr>`);
     h.push('</table><table class="grid"><tr><th>Member</th><th>Max U, A</th><th>Governing check, A</th><th>Max U, B</th><th>Governing check, B</th></tr>');
     for (const row of r.comparison.rows)
       h.push(`<tr><td>${escapeHtml(row.member)}</td><td>${fmt(row.UA, 3)}</td><td>${escapeHtml(row.checkA)}</td><td>${fmt(row.UB, 3)}</td><td>${escapeHtml(row.checkB)}</td></tr>`);
