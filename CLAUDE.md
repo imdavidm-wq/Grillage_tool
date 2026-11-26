@@ -23,7 +23,7 @@ older, superseded draft, kept for context only.
   implemented; all awaiting the engineering lead's review. Next: Stage 4
   (same-level crossing primaries, η comparison; deck preset).
   `npm test` (verification), `npm run build` (single file `dist/index.html`).
-  Repository: https://github.com/imdavidm-wq/grillage-tool (public hosting
+  Repository: https://github.com/imdavidm-wq/Grillage_tool (public hosting
   rules apply). Reference PDFs, page excerpts and `references/_index/*.txt` are
   local only and git-ignored (decided 2026-11-26); never add them back. Node v26.13.1 LTS is in
   `%LOCALAPPDATA%\Programs\node-v26.13.1-win-x64` (on the user PATH; a fresh
