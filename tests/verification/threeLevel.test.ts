@@ -164,7 +164,7 @@ describe('Three-level major bulkhead (circle) closes against p·πR² (class Q, 
   it('report states the load path, P-21 and the transverse inputs', () => {
     const r = runCalculation(exampleMajorBulkheadThreeLevel());
     const html = reportDocument(r);
-    expect(html).toContain('3 levels in series (transverse stiffeners → stiffeners → girders)');
+    expect(html).toContain('3 levels in series (transverse stiffeners → vertical stiffeners → horizontal girders)');
     expect(html).toContain('P-21');
     expect(html).toContain('Transverse stiffeners');
   });

@@ -1,8 +1,8 @@
 // Stepped input form (01 §12). Values are edited in place on a cloned input object;
 // the calculation runs only when the user presses Run (01 §11).
-import type { ProjectInputs, MemberLoadInput, SectionInput, StructureType } from '../engine/types';
+import type { ProjectInputs, MemberLoadInput, SectionInput, StructureType, PanelPlane } from '../engine/types';
 import type { InputError } from '../engine/validate';
-import { buildLayout, stiffenerPositions, type Layout } from '../engine/geometry';
+import { buildLayout, stiffenerPositions, familyWords, type Layout } from '../engine/geometry';
 
 /** Layout for hints and default load positions only; the calculation builds its own. */
 function tryLayout(inp: ProjectInputs): Layout | null {
@@ -51,7 +51,10 @@ function Sel<T extends string>(props: { label: string; value: T; options: [T, st
   );
 }
 
-export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; update: Update; errors: InputError[] }) {
+export type Section = 'structure' | 'stiffeners' | 'transverses' | 'girders' | 'material' | 'loadpath' | 'loads' | 'criteria';
+
+/** The input fields of one section; the rail (InputRail.tsx) places the sections in dialogs. */
+export function InputSection({ inp, update, errors, section }: { inp: ProjectInputs; update: Update; errors: InputError[]; section: Section }) {
   const sec = inp.stiffeners.section;
   const lay = tryLayout(inp);
   const n = lay ? lay.stiffeners.length : stiffenerPositions(inp).length;
@@ -62,6 +65,7 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
     update((d) => {
       if (t === d.structureType) return;
       d.structureType = t;
+      if (t === 'majorBulkhead') d.panelPlane = 'bulkhead';
       d.boundary = t === 'majorBulkhead' ? { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true } : { shape: 'rectangle', width_mm: 3000, span_mm: 2000 };
       d.memberLoads = [];
       d.girderLoads = [];
@@ -72,10 +76,13 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
   const stiffSpan = (d: ProjectInputs, k: number) => tryLayout(d)?.stiffeners[k - 1]?.span ?? NaN;
   const girdSpan = (d: ProjectInputs, g: number) => tryLayout(d)?.girders[g - 1]?.span ?? NaN;
   const midStiffener = lay ? Math.ceil(lay.stiffeners.length / 2) : 1;
+  const names = familyWords(inp.panelPlane);
+  const t = inp.transverses;
+  const closer = t ? (t.spacing_mm < inp.stiffeners.spacing_mm ? 'transverses' : 'stiffeners') : 'stiffeners';
+  const spansTo = lay ? (lay.pressureDir === 'h' ? 'transverses' : 'stiffeners') : closer;
   return (
-    <div class="card inputs">
-      <details open>
-        <summary>1 Structure type</summary>
+    <>
+      {section === 'structure' && (
         <div class="body">
           <Sel<StructureType>
             label="Type"
@@ -83,23 +90,28 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
             options={[['minorBulkhead', 'Minor bulkhead (rectangular)'], ['majorBulkhead', 'Major bulkhead (circular)']]}
             onChange={setType}
           />
+          <Sel<PanelPlane>
+            label="Panel plane (member names)"
+            value={inp.panelPlane}
+            options={circle ? [['bulkhead', 'Bulkhead: vertical / transverse']] : [['bulkhead', 'Bulkhead: vertical / transverse'], ['deck', 'Deck: longitudinal / transverse']]}
+            onChange={(v) => update((d) => void (d.panelPlane = v))}
+          />
           <label class="field">
             <span>Title</span>
             <input value={inp.title} onInput={(e) => update((d) => void (d.title = (e.target as HTMLInputElement).value))} />
           </label>
           <div class="hint">
-            Changing the type resets the boundary, girder positions and equipment loads (their coordinates depend on the boundary). The deck template arrives in a later stage. Use
+            Changing the type resets the boundary, girder positions and equipment loads (their coordinates depend on the boundary). Panel plane only changes member names (bulkhead: vertical / transverse; deck: longitudinal / transverse); the deck preset arrives in Stage 4. Use
             invented, generic data only (the published tool is public).
           </div>
         </div>
-      </details>
-      <details open>
-        <summary>2 Geometry</summary>
+      )}
+      {section === 'structure' && (
         <div class="body">
           {bd.shape === 'rectangle' ? (
             <>
-              <Num label="Panel width (across stiffeners)" unit="mm" field="boundary.width_mm" errors={errors} value={bd.width_mm} onChange={(v) => update((d) => void ((d.boundary as { width_mm: number }).width_mm = v))} />
-              <Num label="Stiffener span" unit="mm" field="boundary.span_mm" errors={errors} value={bd.span_mm} onChange={(v) => update((d) => void ((d.boundary as { span_mm: number }).span_mm = v))} />
+              <Num label={`Panel width (across the ${names.stiffener.many})`} unit="mm" field="boundary.width_mm" errors={errors} value={bd.width_mm} onChange={(v) => update((d) => void ((d.boundary as { width_mm: number }).width_mm = v))} />
+              <Num label={`${names.stiffener.one} span`} unit="mm" field="boundary.span_mm" errors={errors} value={bd.span_mm} onChange={(v) => update((d) => void ((d.boundary as { span_mm: number }).span_mm = v))} />
             </>
           ) : (
             <>
@@ -116,9 +128,8 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           <Num label="Plate thickness" unit="mm" field="plate.t_mm" errors={errors} value={inp.plate.t_mm} onChange={(v) => update((d) => void (d.plate.t_mm = v))} />
           <Sel label="Plate panel edges" value={inp.plate.edgeCondition} options={[['clamped', 'Clamped at stiffeners'], ['simplySupported', 'Simply supported']]} onChange={(v) => update((d) => void (d.plate.edgeCondition = v))} />
         </div>
-      </details>
-      <details>
-        <summary>3 Material</summary>
+      )}
+      {section === 'material' && (
         <div class="body">
           <Num label="Young's modulus E" unit="MPa" field="material.E_MPa" errors={errors} value={inp.material.E_MPa} onChange={(v) => update((d) => void (d.material.E_MPa = v))} />
           <Num label="Poisson's ratio ν" field="material.nu" errors={errors} value={inp.material.nu} onChange={(v) => update((d) => void (d.material.nu = v))} />
@@ -126,14 +137,13 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           <Num label="Yield strength σy" unit="MPa" field="material.sigmaY_MPa" errors={errors} value={inp.material.sigmaY_MPa} onChange={(v) => update((d) => void (d.material.sigmaY_MPa = v))} />
           <div class="hint">No material defaults are built in (D-9); values shown are from the invented example.</div>
         </div>
-      </details>
-      <details open>
-        <summary>4 Loads</summary>
+      )}
+      {section === 'loads' && (
         <div class="body">
           <Num label="Pressure p" unit={inp.pressure.unit} field="pressure.value" errors={errors} value={inp.pressure.value} onChange={(v) => update((d) => void (d.pressure.value = v))} />
           <Sel label="Pressure unit" value={inp.pressure.unit} options={[['kPa', 'kPa'], ['MPa', 'MPa (N/mm²)']]} onChange={(v) => update((d) => void (d.pressure.unit = v))} />
           <Sel label="Pressure acts on" value={inp.pressure.side} options={[['plate', 'Plated side'], ['stiffener', 'Stiffener side']]} onChange={(v) => update((d) => void (d.pressure.side = v))} />
-          <div class="hint">Equipment loads act directly on a named stiffener, in the same direction as the pressure.</div>
+          <div class="hint">Equipment loads act directly on a named member (numbered as on the plan), in the same direction as the pressure.</div>
           {inp.memberLoads.map((ld, i) => (
             <LoadRow key={i} i={i} ld={ld} n={n} errors={errors} update={update} />
           ))}
@@ -202,9 +212,8 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
             );
           })}
         </div>
-      </details>
-      <details open>
-        <summary>5 Stiffeners</summary>
+      )}
+      {section === 'stiffeners' && (
         <div class="body">
           <Num label="Spacing s" unit="mm" field="stiffeners.spacing_mm" errors={errors} value={inp.stiffeners.spacing_mm} onChange={(v) => update((d) => void (d.stiffeners.spacing_mm = v))} />
           <div class="hint">
@@ -245,13 +254,31 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
             <Num label="User b_e" unit="mm" field="effectiveBreadth.user_mm" errors={errors} value={inp.stiffeners.effectiveBreadth.user_mm} onChange={(v) => update((d) => void (d.stiffeners.effectiveBreadth.user_mm = v))} />
           )}
         </div>
-      </details>
-      <GirdersPanel inp={inp} update={update} errors={errors} lay={lay} />
-      <TransversesPanel inp={inp} update={update} errors={errors} lay={lay} />
-      {(inp.girders || inp.transverses) && (
-        <details open>
-          <summary>5d Load path (Method A)</summary>
+      )}
+      {section === 'girders' && <GirdersPanel inp={inp} update={update} errors={errors} lay={lay} />}
+      {section === 'transverses' && <TransversesPanel inp={inp} update={update} errors={errors} lay={lay} />}
+      {section === 'loadpath' && (
           <div class="body">
+            {!(inp.girders || inp.transverses) && <div class="hint">With one family of stiffeners only, the load path is fixed: plating → stiffeners → boundary. The settings below apply once transverse stiffeners or girders are added.</div>}
+            {inp.transverses ? (
+              <>
+                <Sel
+                  label="Plating spans to"
+                  value={inp.plateSpansTo}
+                  options={[['auto', 'Automatic: closer-spaced family (P-23)'], ['transverses', 'Transverse stiffeners'], ['stiffeners', 'Stiffeners']]}
+                  onChange={(v) => update((d) => void (d.plateSpansTo = v))}
+                />
+                <div class="hint">
+                  {inp.plateSpansTo === 'auto' ? `Now: the ${spansTo}. ` : ''}
+                  {spansTo === 'transverses'
+                    ? 'Load path: plating → transverses → stiffeners → girders → boundary (three levels in series for Method A).'
+                    : 'Transverses carry no pressure directly; they carry the stiffeners where they are stiffer.'}
+                  {inp.plateSpansTo !== 'auto' && inp.plateSpansTo !== closer ? ` Note: the ${closer} are the closer-spaced family, which the plating normally spans to (P-05).` : ''}
+                </div>
+              </>
+            ) : (
+              <div class="hint">The plating spans to the {names.stiffener.many} (there are no transverse stiffeners).</div>
+            )}
             <Sel
               label="Method A order"
               value={inp.loadPathOrder}
@@ -264,10 +291,8 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
                 : 'Fixed order: transverses → stiffeners → girders, whatever their sizes. Kept for older projects; a warning (EQ-W18) appears if it disagrees with the stiffness ranking.'}
             </div>
           </div>
-        </details>
       )}
-      <details open>
-        <summary>6 Acceptance criteria (user-defined)</summary>
+      {section === 'criteria' && (
         <div class="body">
           <Num label="Member σ_allow / σy" field="criteria.fBending" errors={errors} value={inp.criteria.fBending} onChange={(v) => update((d) => void (d.criteria.fBending = v))} />
           <Num label="Shear τ_allow / (σy/√3)" field="criteria.fShear" errors={errors} value={inp.criteria.fShear} onChange={(v) => update((d) => void (d.criteria.fShear = v))} />
@@ -282,8 +307,8 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
           />
           <div class="hint">These are placeholders you supply. No design standard is implied.</div>
         </div>
-      </details>
-    </div>
+      )}
+    </>
   );
 }
 
@@ -326,11 +351,9 @@ function GirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update
   const gs = g?.section;
   const setSec = (s: SectionInput) => update((d) => void (d.girders!.section = s));
   return (
-    <details open={!!g}>
-      <summary>5b Girders (optional)</summary>
       <div class="body">
         <label class="field">
-          <span>Stiffeners supported by girders</span>
+          <span>{familyWords(inp.panelPlane).stiffener.one}s supported by {familyWords(inp.panelPlane).girder.many}</span>
           <input
             type="checkbox"
             style={{ justifySelf: 'start', width: 'auto' }}
@@ -408,7 +431,6 @@ function GirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update
           </>
         )}
       </div>
-    </details>
   );
 }
 
@@ -441,14 +463,10 @@ function SectionFields({ sec, prefix, errors, set }: { sec: SectionInput; prefix
 
 function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update: Update; errors: InputError[]; lay: Layout | null }) {
   const t = inp.transverses;
-  const closer = t ? (t.spacing_mm < inp.stiffeners.spacing_mm ? 'transverses' : 'stiffeners') : 'stiffeners';
-  const spansTo = lay ? (lay.pressureDir === 'h' ? 'transverses' : 'stiffeners') : closer;
   return (
-    <details open={!!t}>
-      <summary>5c Transverse stiffeners (optional)</summary>
       <div class="body">
         <label class="field">
-          <span>Transverse stiffeners between the girders</span>
+          <span>Transverse stiffeners (crossing the {familyWords(inp.panelPlane).stiffener.many})</span>
           <input
             type="checkbox"
             style={{ justifySelf: 'start', width: 'auto' }}
@@ -474,19 +492,6 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
               Parallel to the girders. Each bay between girders (or a girder and the boundary) is divided equally
               {lay ? `: ${lay.transverses.length} transverse${lay.transverses.length === 1 ? '' : 's'}` : ''}.
             </div>
-            <Sel
-              label="Plating spans to"
-              value={inp.plateSpansTo}
-              options={[['auto', 'Automatic: closer-spaced family (P-23)'], ['transverses', 'Transverse stiffeners'], ['stiffeners', 'Stiffeners']]}
-              onChange={(v) => update((d) => void (d.plateSpansTo = v))}
-            />
-            <div class="hint">
-              {inp.plateSpansTo === 'auto' ? `Now: the ${spansTo}. ` : ''}
-              {spansTo === 'transverses'
-                ? 'Load path: plating → transverses → stiffeners → girders → boundary (three levels in series for Method A).'
-                : 'Transverses carry no pressure directly; they carry the stiffeners where they are stiffer.'}
-              {inp.plateSpansTo !== 'auto' && inp.plateSpansTo !== closer ? ` Note: the ${closer} are the closer-spaced family, which the plating normally spans to (P-05).` : ''}
-            </div>
             <Sel label="End condition" value={t.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.transverses!.endCondition = v))} />
             <Sel
               label="At the stiffeners"
@@ -507,6 +512,5 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
           </>
         )}
       </div>
-    </details>
   );
 }

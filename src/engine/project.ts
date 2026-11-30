@@ -57,10 +57,11 @@ const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
     return { ...(inputs as Record<string, unknown>), transverses: null, plateSpansTo: 'stiffeners' };
   },
   // v4 → v5: Method A load-path order introduced (P-24). A v4 project used the fixed order by
-  // member type, so it keeps it ('declared') and its plateSpansTo: results are unchanged.
+  // member type, so it keeps it ('declared') and its plateSpansTo: results are unchanged. Panel
+  // plane (names only) introduced: older projects were bulkheads by name.
   4: (inputs) => {
     if (typeof inputs !== 'object' || inputs === null) return inputs;
-    return { ...(inputs as Record<string, unknown>), loadPathOrder: 'declared' };
+    return { ...(inputs as Record<string, unknown>), loadPathOrder: 'declared', panelPlane: 'bulkhead' };
   },
 };
 

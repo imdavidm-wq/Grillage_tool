@@ -18,6 +18,8 @@ export const IN = 25.4;
 export function sg1(): ProjectInputs {
   return {
     structureType: 'minorBulkhead',
+    // A ship bottom grillage (thesis Fig. 1): deck-type names (longitudinals, transverses).
+    panelPlane: 'deck',
     title: 'SG-1 (Parsanejad 1972), lateral pressure only',
     boundary: { shape: 'rectangle', width_mm: 120 * IN, span_mm: 240 * IN },
     plate: { t_mm: 8, edgeCondition: 'clamped' },

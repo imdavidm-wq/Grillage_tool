@@ -24,8 +24,9 @@ older, superseded draft, kept for context only.
   (plan approved 2026-11-30): step 1 done (schema v5: Method A order by stiffness
   P-24, plateSpansTo auto P-23, sliver-bay input error P-25; regression and
   Parsanejad SG-1 validation suite in `tests/validation/`, run by `npm test`);
-  steps 2-5 (input dialogs and orientation labels, deflection/load-path/b_e
-  visuals, Word export, learning mode) pending; 3D export, CSV batch and
+  step 2 done (input rail + dialogs, one-screen layout, panelPlane bulkhead/deck
+  member names, plan labels VS/TS/HG and line width by relative I); steps 3-5
+  (deflection/load-path/b_e visuals, Word export, learning mode) pending; 3D export, CSV batch and
   axial/buckling are in `docs/ideas_backlog.md`. Then Stage 4
   (same-level crossing primaries, η comparison; deck preset).
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).

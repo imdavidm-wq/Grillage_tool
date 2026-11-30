@@ -254,7 +254,7 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
 
   if (circle) geometryGroup(rb, layout, p);
 
-  const carrier = vDir ? 'stiffeners' : 'transverse stiffeners (and the parallel girders)';
+  const carrier = vDir ? layout.names.stiffener.many : `${layout.names.transverse.many} (and the parallel ${layout.names.girder.many})`;
   const gL = rb.group('loads', 'Loads and load routing');
   gL.steps.push({
     id: 'loads.p',
@@ -508,17 +508,21 @@ function appliedTotal(inp: ProjectInputs, p: number, area: number): number {
   return p * area + eq + gl + pl;
 }
 
-const PLURAL: Record<Family, string> = { stiffener: 'stiffeners', transverse: 'transverse stiffeners', girder: 'girders' };
 
 /** Ledger wording that depends on the boundary. */
 function boundaryWords(layout: Layout) {
   const c = layout.shape === 'circle';
+  const NM = (f: Family) => layout.names[f].many;
+  const S = layout.names.stiffener.many;
+  // Boundaries across the stiffener ends (y = 0 and y = L) and along the sides (x = 0 and x = B).
+  const deck = layout.names.stiffener.one === 'Longitudinal';
+  const [endsB, sideB, lo, hi] = deck ? ['end (y = 0 / y = L)', 'side (x = 0 / x = B)', 'y = 0', 'y = L'] : ['top/bottom', 'side', 'bottom', 'top'];
   return {
     applied: c ? 'Applied (p × πR² + equipment)' : 'Applied (pressure × area + equipment)',
-    ends: (f: Family) => (c ? `→ hull at the ${PLURAL[f]} ends` : `→ ${f === 'stiffener' ? 'top/bottom' : 'side'} boundaries at the ${PLURAL[f]} ends`),
-    edge: c ? 'Outer segments direct to the hull' : layout.pressureDir === 'v' ? 'Edge strips direct to side boundaries' : 'Edge strips direct to top/bottom boundaries',
-    stiffEndA: c ? '→ hull at stiffener end A (lower ends)' : '→ stiffener end A supports (bottom boundary)',
-    stiffEndB: c ? '→ hull at stiffener end B (upper ends)' : '→ stiffener end B supports (top boundary)',
+    ends: (f: Family) => (c ? `→ hull at the ${NM(f)} ends` : `→ ${f === 'stiffener' ? endsB : sideB} boundaries at the ${NM(f)} ends`),
+    edge: c ? 'Outer segments direct to the hull' : layout.pressureDir === 'v' ? `Edge strips direct to ${sideB} boundaries` : `Edge strips direct to ${endsB} boundaries`,
+    stiffEndA: c ? `→ hull at the ${S} end A (lower ends)` : `→ ${S} end A supports (${lo} boundary)`,
+    stiffEndB: c ? `→ hull at the ${S} end B (upper ends)` : `→ ${S} end B supports (${hi} boundary)`,
     edgeAudit: c ? 'outer segments' : 'edge strips',
   };
 }
@@ -726,7 +730,7 @@ function oneLevel(ctx: Ctx): Part {
     const k0 = ks[0]!;
     const sl = S[k0 - 1]!;
     const L = sl.span;
-    const name = ks.length === 1 ? `Stiffener ${k0}` : `Stiffeners ${ks.join(', ')}`;
+    const name = ks.length === 1 ? `${layout.names.stiffener.one} ${k0}` : `${layout.names.stiffener.one}s ${ks.join(', ')}`;
     const prefix = `m${gi}`;
     const loads = ownLoads(sl).loads;
     const tribK = sl.b;
@@ -904,6 +908,7 @@ function multiLevel(ctx: Ctx): Part {
   const hinged = inputs.girders?.stiffenerConnection === 'hinged';
   const intercostal = inputs.transverses?.connection === 'intercostal';
   const words = boundaryWords(layout);
+  const NM = (f: Family) => layout.names[f].many;
   const warnings: Warning[] = [];
   const checks: CheckResult[] = [];
   const audits: AuditResult[] = [];
@@ -1016,7 +1021,7 @@ function multiLevel(ctx: Ctx): Part {
     const rd = relativeDeflection(gm.v, gm.slope, sup, cr.memberDeflectionRatio);
     const basis =
       sup.length > 2
-        ? `relative to the chord between adjacent supports (${supporters(m).map((c) => PLURAL[M[c]!.family]).filter((v, i, arr) => arr.indexOf(v) === i).join(', ')} may deflect)`
+        ? `relative to the chord between adjacent supports (${supporters(m).map((c) => NM(M[c]!.family)).filter((v, i, arr) => arr.indexOf(v) === i).join(', ')} may deflect)`
         : 'absolute (between the end supports)';
     const defl = { value: rd.value, x: rd.x, limit: rd.limit, basis };
     const mc = memberChecks(m.name, sec, resp, defl);
@@ -1073,7 +1078,7 @@ function multiLevel(ctx: Ctx): Part {
     warnings.push({
       id: 'EQ-W17',
       kind: 'informational',
-      target: 'Transverse stiffeners',
+      target: `${layout.names.transverse.one}s`,
       message: 'The plating spans to the stiffeners, so the transverse stiffeners carry no pressure directly: they only share load through the coupled model (Method B). Method A ignores them (one-way independent check).',
     });
 
@@ -1087,8 +1092,8 @@ function multiLevel(ctx: Ctx): Part {
         id: 'EQ-W18',
         kind: 'informational',
         target: 'Load path (Method A)',
-        message: `The declared Method A order (${declared.map((f) => PLURAL[f]).join(' → ')}) differs from the stiffness ranking (${ranked.order.map((f) => PLURAL[f]).join(' → ')})${
-          stifferOmitted.length ? `; the ${stifferOmitted.map((f) => PLURAL[f]).join(', ')} are stiffer but are left out of Method A` : ''
+        message: `The declared Method A order (${declared.map((f) => NM(f)).join(' → ')}) differs from the stiffness ranking (${ranked.order.map((f) => NM(f)).join(' → ')})${
+          stifferOmitted.length ? `; the ${stifferOmitted.map((f) => NM(f)).join(', ')} are stiffer but are left out of Method A` : ''
         }. A softer family is being treated as carrying a stiffer one, so Method A utilisations can be badly wrong. Method B (the verdict) is not affected; choose "load path by stiffness".`,
       });
   }
@@ -1097,7 +1102,7 @@ function multiLevel(ctx: Ctx): Part {
       id: 'EQ-W18',
       kind: 'informational',
       target: 'Load path (Method A)',
-      message: `Hinged/intercostal connections fix part of the Method A order (a member cut at a crossing must be supported there), so it departs from the pure stiffness ranking: ${ranked.order.map((f) => PLURAL[f]).join(' → ')}.`,
+      message: `Hinged/intercostal connections fix part of the Method A order (a member cut at a crossing must be supported there), so it departs from the pure stiffness ranking: ${ranked.order.map((f) => NM(f)).join(' → ')}.`,
     });
 
   // ---- Audits (Method B) -------------------------------------------------------------------
@@ -1121,7 +1126,7 @@ function multiLevel(ctx: Ctx): Part {
     }
     famTotals.set(f, t);
     const r = Math.abs(t.load - t.toBoundary - t.toMembers) / scale;
-    audits.push({ id: 'AUD-02', title: `${PLURAL[f][0]!.toUpperCase()}${PLURAL[f].slice(1)}: own loads = delivered to the boundary + delivered to other members`, residual: r, tolerance: AUDIT_TOL, pass: r <= AUDIT_TOL });
+    audits.push({ id: 'AUD-02', title: `${NM(f)[0]!.toUpperCase()}${NM(f).slice(1)}: own loads = delivered to the boundary + delivered to other members`, residual: r, tolerance: AUDIT_TOL, pass: r <= AUDIT_TOL });
   }
   // Node equilibrium at every free intersection: the forces the members deliver there sum to zero.
   const nodeSum = new Map<number, number>();
@@ -1166,7 +1171,7 @@ function multiLevel(ctx: Ctx): Part {
   const aEnds = (f: Family) => M.filter((m) => m.family === f && A[m.id]).reduce((s, m) => s + A[m.id]!.ends[0] + A[m.id]!.ends[1], 0);
   const aAll = order.reduce((s, f) => s + aEnds(f), 0);
   const aud01A = applied > 0 ? Math.abs(applied - (aAll + ctx.edgeLoad)) / applied : 0;
-  audits.push({ id: 'AUD-01', title: `Global (Method A): applied = Σ end reactions of ${order.map((f) => PLURAL[f]).join(', ')} + ${words.edgeAudit}`, residual: aud01A, tolerance: AUDIT_TOL, pass: aud01A <= AUDIT_TOL });
+  audits.push({ id: 'AUD-01', title: `Global (Method A): applied = Σ end reactions of ${order.map((f) => NM(f)).join(', ')} + ${words.edgeAudit}`, residual: aud01A, tolerance: AUDIT_TOL, pass: aud01A <= AUDIT_TOL });
 
   // ---- Comparison of loads into the girders -------------------------------------------------
   const girderLoadCmp = layout.girders.map((g) => ({
@@ -1186,7 +1191,7 @@ function multiLevel(ctx: Ctx): Part {
     const g = sectionGroup(
       rb,
       prefix,
-      `${PLURAL[f][0]!.toUpperCase()}${PLURAL[f].slice(1)}: ${gov.name} (governing), ${circle ? `chord ${gov.span.toFixed(0)} mm, ` : ''}attached breadth ${gov.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
+      `${NM(f)[0]!.toUpperCase()}${NM(f).slice(1)}: ${gov.name} (governing), ${circle ? `chord ${gov.span.toFixed(0)} mm, ` : ''}attached breadth ${gov.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
       res.eb,
       res.section,
       E,
@@ -1199,7 +1204,7 @@ function multiLevel(ctx: Ctx): Part {
       const recvTotal = recv[gov.id]!.reduce((s, l) => s + (l.kind === 'point' ? l.P : 0), 0);
       g.steps.push({
         id: `${prefix}.A`,
-        title: `Method A (rigid supports): ${gov.name} reactions on the boundary${sup.length ? ` and on the ${[...new Set(sup.map((c) => PLURAL[M[c]!.family]))].join(', ')}` : ''}`,
+        title: `Method A (rigid supports): ${gov.name} reactions on the boundary${sup.length ? ` and on the ${[...new Set(sup.map((c) => NM(M[c]!.family)))].join(', ')}` : ''}`,
         category: 'NUM',
         ref: 'EQ-22/23',
         note: `${recv[gov.id]!.length ? `Receives ${recv[gov.id]!.length} point loads from the level below (Σ ${fmtN(recvTotal)} N, EQ-25). ` : ''}Solved as ${
@@ -1216,20 +1221,20 @@ function multiLevel(ctx: Ctx): Part {
     const gg = sectionGroup(
       rb,
       `g${gl.k}`,
-      `Girder ${gl.k} at y = ${gl.pos.toFixed(0)} mm: ${circle ? `chord ${gl.span.toFixed(0)} mm, ` : ''}plate breadth ${gl.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
+      `${gl.name} at y = ${gl.pos.toFixed(0)} mm: ${circle ? `chord ${gl.span.toFixed(0)} mm, ` : ''}plate breadth ${gl.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
       res.eb,
       res.section,
       E,
     );
     const aG = A[gl.id];
     if (aG?.closed) {
-      const ga = rb.group(`g${gl.k}A`, `Girder ${gl.k}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}reactions of the members it supports as point loads, Roark closed form (hand-checkable)`);
+      const ga = rb.group(`g${gl.k}A`, `${gl.name}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}reactions of the members it supports as point loads, Roark closed form (hand-checkable)`);
       ga.steps.push(...beamSteps(aG.closed, `g${gl.k}.A`));
     }
     gg.steps.push(...stressSteps(`g${gl.k}`, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
   }
   const nInter = M.filter((m) => m.dir === 'v').reduce((a, m) => a + m.crossings.length, 0);
-  const gb = rb.group('B', `Method B (coupled): all ${fams.map((f) => PLURAL[f]).join(', ')} in one torsion-free beam grid (verdict basis)`);
+  const gb = rb.group('B', `Method B (coupled): all ${fams.map((f) => NM(f)).join(', ')} in one torsion-free beam grid (verdict basis)`);
   gb.steps.push({
     id: 'B.model',
     title: 'Coupled model',
@@ -1258,7 +1263,7 @@ function multiLevel(ctx: Ctx): Part {
 
   // ---- Ledger (Method B) ------------------------------------------------------------------------
   const ledger: CalcResult['ledger'] = [{ label: words.applied, value_N: applied, kind: 'applied' }];
-  for (const f of fams) ledger.push({ label: `Applied directly to the ${PLURAL[f]} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load, kind: 'direct', to: f });
+  for (const f of fams) ledger.push({ label: `Applied directly to the ${NM(f)} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load, kind: 'direct', to: f });
   // Net transfer between each pair of crossing families, stated in the direction it flows (Method B).
   const pairs: [Family, Family][] = [['transverse', 'stiffener'], ['stiffener', 'girder']];
   for (const [a0, b0] of pairs) {
@@ -1266,7 +1271,7 @@ function multiLevel(ctx: Ctx): Part {
     if (!ms.length || !M.some((m) => m.family === b0)) continue;
     const v0 = ms.reduce((s, m) => s + m.crossings.filter((c) => M[c]!.family === b0).reduce((t, c) => t + transferB(m, M[c]!), 0), 0);
     const [a, b, v] = v0 < 0 ? [b0, a0, -v0] : [a0, b0, v0];
-    ledger.push({ label: `${PLURAL[a][0]!.toUpperCase()}${PLURAL[a].slice(1)} → ${PLURAL[b]} (net)`, value_N: v, kind: 'transfer', from: a, to: b });
+    ledger.push({ label: `${NM(a)[0]!.toUpperCase()}${NM(a).slice(1)} → ${NM(b)} (net)`, value_N: v, kind: 'transfer', from: a, to: b });
   }
   for (const f of fams) ledger.push({ label: words.ends(f), value_N: famTotals.get(f)!.toBoundary, kind: 'boundary', from: f });
   ledger.push({ label: words.edge, value_N: ctx.edgeLoad, kind: 'edge' });

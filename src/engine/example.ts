@@ -5,6 +5,7 @@ import type { ProjectInputs } from './types';
 export function exampleInputs(): ProjectInputs {
   return {
     structureType: 'minorBulkhead',
+    panelPlane: 'bulkhead',
     title: 'Example minor bulkhead (invented data)',
     boundary: { shape: 'rectangle', width_mm: 3000, span_mm: 2000 },
     plate: { t_mm: 8, edgeCondition: 'clamped' },
@@ -50,6 +51,7 @@ export function exampleWithGirder(): ProjectInputs {
 export function exampleMajorBulkhead(): ProjectInputs {
   return {
     structureType: 'majorBulkhead',
+    panelPlane: 'bulkhead',
     title: 'Example major bulkhead (invented data)',
     boundary: { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true },
     plate: { t_mm: 12, edgeCondition: 'clamped' },

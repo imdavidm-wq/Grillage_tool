@@ -6,8 +6,8 @@ import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBul
 import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
-import { InputsPanel } from './InputsPanel';
-import { PlanView, SectionView, MemberView, uColour } from './drawings';
+import { InputRail } from './InputRail';
+import { PlanView, PlanLegend, SectionView, MemberView, uColour } from './drawings';
 
 type Tab = 'plan' | 'section' | 'member' | 'report';
 
@@ -117,8 +117,8 @@ export function App() {
         </div>
       )}
       <div class="layout">
-        <InputsPanel inp={inp} update={update} errors={liveErrors} />
-        <div class="card">
+        <InputRail inp={inp} update={update} errors={liveErrors} />
+        <div class="card main">
           <div class="tabs">
             {(['plan', 'section', 'member', 'report'] as Tab[]).map((t) => (
               <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
@@ -146,6 +146,7 @@ export function App() {
             ) : tab === 'plan' ? (
               <>
                 <PlanView r={r} colourByU={colourByU} />
+                <PlanLegend r={r} />
                 <LoadPath r={r} />
               </>
             ) : tab === 'section' && member ? (

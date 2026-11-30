@@ -3,6 +3,7 @@
 // saved and printed to PDF from the browser.
 
 import type { CalcResult } from '../engine/run';
+import { familyWords } from '../engine/geometry';
 import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
 import { texToMathML, escapeHtml } from './mathml';
 
@@ -100,10 +101,11 @@ function stepHtml(st: Step, n: string): string {
 
 function structureText(r: CalcResult): string {
   const lv = r.comparison?.levels;
-  const names: Record<string, string> = { transverse: 'transverse stiffeners', stiffener: 'stiffeners', girder: 'girders' };
-  const fams = [r.inputs.transverses ? 'transverse stiffeners' : '', 'stiffeners', r.inputs.girders ? 'girders' : ''].filter(Boolean).join(', ');
-  const path = lv ? `${lv.length} level${lv.length > 1 ? 's' : ''} in series (${lv.map((f) => names[f]).join(' → ')})` : 'one level';
-  const base = r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : 'Minor bulkhead / deck, rectangular boundary';
+  const w = familyWords(r.inputs.panelPlane);
+  const fams = [r.inputs.transverses ? w.transverse.many : '', w.stiffener.many, r.inputs.girders ? w.girder.many : ''].filter(Boolean).join(', ');
+  const path = lv ? `${lv.length} level${lv.length > 1 ? 's' : ''} in series (${lv.map((f) => w[f].many).join(' → ')})` : 'one level';
+  const base =
+    r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : r.inputs.panelPlane === 'deck' ? 'Deck panel, rectangular boundary' : 'Minor bulkhead, rectangular boundary';
   return `${base}: ${fams}; ${path}`;
 }
 

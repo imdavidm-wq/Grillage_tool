@@ -18,6 +18,47 @@ function memberU(r: CalcResult, m: MemberResult): number {
   return Math.max(...r.checks.filter((c) => c.target === m.name).map((c) => c.U));
 }
 
+/** Line width in proportion to relative stiffness: w = 1.5 + 8.5·(I/I_max)^(1/3) px, the same scale
+ *  for all families (I with the member's own effective breadth). Visual only. */
+export function lineWidths(r: CalcResult): (m: MemberLine) => number {
+  const Iof = (m: MemberLine) => r.members.find((mm) => mm.name === m.name || (m.family === 'stiffener' && mm.family === 'stiffener' && mm.stiffeners.includes(m.k)))?.section.I ?? NaN;
+  const Imax = Math.max(1e-30, ...(r.layout?.members ?? []).map(Iof).filter(Number.isFinite));
+  return (m) => {
+    const I = Iof(m);
+    return Number.isFinite(I) ? 1.5 + 8.5 * Math.cbrt(I / Imax) : 2;
+  };
+}
+
+/** Legend for the plan: one row per family with its name, direction, count and relative line weight. */
+export function PlanLegend({ r }: { r: CalcResult }) {
+  const lay = r.layout;
+  if (!lay) return null;
+  const width = lineWidths(r);
+  const fams = (['stiffener', 'transverse', 'girder'] as const).filter((f) => lay.members.some((m) => m.family === f));
+  const col = { stiffener: '#334', transverse: '#5b6470', girder: '#1c2430' };
+  return (
+    <div class="legend">
+      {fams.map((f) => {
+        const ms = lay.members.filter((m) => m.family === f);
+        const rep = ms.reduce((a, b) => (width(b) > width(a) ? b : a));
+        const I = r.members.find((mm) => mm.name === rep.name || (f === 'stiffener' && mm.family === 'stiffener' && mm.stiffeners.includes(rep.k)))?.section.I;
+        const w = names(lay)[f];
+        return (
+          <span key={f} class="legrow">
+            <svg width="36" height="14" aria-hidden="true">
+              <line x1="2" y1="7" x2="34" y2="7" stroke={col[f]} stroke-width={width(rep)} />
+            </svg>
+            <b>{w.short}1…{w.short}{ms.length}</b> {w.one.toLowerCase()}s, run {w.runs}
+            {I !== undefined && <span class="muted"> · I ≈ {fmt(I, 3)} mm⁴</span>}
+          </span>
+        );
+      })}
+      <span class="muted">Line width ∝ (I / I_max)^⅓, relative between all members, for a quick visual of which members are stiffest. Hover a member for its I.</span>
+    </div>
+  );
+}
+const names = (lay: NonNullable<CalcResult['layout']>) => lay.names;
+
 /** Plan view drawn from the layout: boundary (rectangle or circle), members by family with line
  *  weight by level, chords labelled on a circle, equipment, outboard strips to the boundary. */
 export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }) {
@@ -38,12 +79,15 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
   const valid = r.status === 'PASS' || r.status === 'FAIL';
   const resultOf = (m: MemberLine) => r.members.find((mm) => mm.name === m.name || (m.family === 'stiffener' && mm.family === 'stiffener' && mm.stiffeners.includes(m.k)));
   const plateGov = r.plates.length ? Math.max(...r.plates.map((p) => p.result.sigmaMax)) : 0;
-  const style: Record<string, { w: number; col: string; op: number }> = {
-    transverse: { w: 2.5, col: '#5b6470', op: 0.9 },
-    stiffener: { w: 4, col: '#334', op: 1 },
-    girder: { w: 10, col: '#1c2430', op: 0.85 },
+  const style: Record<string, { col: string; op: number }> = {
+    transverse: { col: '#5b6470', op: 0.9 },
+    stiffener: { col: '#334', op: 1 },
+    girder: { col: '#1c2430', op: 0.85 },
   };
+  const names = lay.names;
+  const width = lineWidths(r);
   const many = lay.stiffeners.length > 14;
+  const manyT = lay.transverses.length > 14;
   const vDir = lay.pressureDir === 'v';
   // Outboard strips that go straight to the boundary (shaded).
   const edgeShapes = [lay.edge.lo, lay.edge.hi].map(([a, b], i) => {
@@ -70,18 +114,25 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
         const col = colourByU && valid ? uColour(U) : st.col;
         const a = planPoint(m, 0);
         const b = planPoint(m, m.span);
-        const showLabel = fam === 'girder' || (fam === 'stiffener' && (!many || i % 2 === 0 || i === arr.length - 1));
+        const crowded = fam === 'stiffener' ? many : fam === 'transverse' ? manyT : false;
+        const showLabel = !crowded || i % 2 === 0 || i === arr.length - 1;
+        const tag = `${names[fam].short}${m.k}`;
         const sub = `${circle ? `c ${fmt(m.span)}` : ''}${valid && colourByU ? `${circle ? ' · ' : ''}U ${fmt(U, 2)}` : ''}`;
         return (
           <g key={`${fam}${m.k}`}>
-            <line x1={X(a.x)} y1={Y(a.y)} x2={X(b.x)} y2={Y(b.y)} stroke={col} stroke-width={st.w} stroke-opacity={st.op} />
+            <line x1={X(a.x)} y1={Y(a.y)} x2={X(b.x)} y2={Y(b.y)} stroke={col} stroke-width={width(m)} stroke-opacity={st.op}>
+              <title>{`${m.name}: ${res ? `I = ${fmt(res.section.I, 3)} mm⁴` : ''}${valid && res ? `, max U = ${fmt(U, 3)}` : ''}`}</title>
+            </line>
+            {fam === 'transverse' && showLabel && (
+              <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="10" fill="#5b6470">{tag}</text>
+            )}
             {fam === 'girder' && (
               <>
-                <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="12">G{m.k}</text>
+                <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="12" font-weight="600">{tag}</text>
                 {sub && <text x={X(a.x) + (circle ? 6 : Bw * sc * 0.06)} y={Y(a.y) - 9} font-size="11" fill="#1c2430">{sub}</text>}
               </>
             )}
-            {fam === 'stiffener' && showLabel && <text x={X(b.x)} y={Y(b.y) - 6} text-anchor="middle" font-size="11">{m.k}</text>}
+            {fam === 'stiffener' && showLabel && <text x={X(b.x)} y={Y(b.y) - 12} text-anchor="middle" font-size="11">{tag}</text>}
             {fam === 'stiffener' && showLabel && sub && (
               <text x={X(a.x) - 4} y={Y(a.y) - 8} font-size="10" fill="#5b6470" transform={`rotate(-90 ${X(a.x) - 4} ${Y(a.y) - 8})`}>
                 {sub}
@@ -97,6 +148,9 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
         <pattern id="hatch" width="8" height="8" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
           <line x1="0" y1="0" x2="0" y2="8" stroke="#555" stroke-width="1.5" />
         </pattern>
+        <marker id="ax" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+          <path d="M0,0 L10,5 L0,10 z" fill="#5b6470" />
+        </marker>
         <marker id="arr" viewBox="0 0 10 10" refX="5" refY="9" markerWidth="7" markerHeight="7" orient="auto">
           <path d="M0,0 L10,0 L5,10 z" fill="#9a6700" />
         </marker>
@@ -157,15 +211,21 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
           <line x1={X(0)} x2={X(0)} y1={Y(R) - 12} y2={Y(-R) + 12} stroke="#999" stroke-dasharray="10 3 2 3" stroke-width="0.8" />
         </>
       )}
+      <g transform={`translate(${circle ? 18 : 14},${H - 44})`} font-size="10" fill="#5b6470">
+        <line x1="0" y1="0" x2="30" y2="0" stroke="#5b6470" stroke-width="1.5" marker-end="url(#ax)" />
+        <line x1="0" y1="0" x2="0" y2="-30" stroke="#5b6470" stroke-width="1.5" marker-end="url(#ax)" />
+        <text x="34" y="4">x {inp.panelPlane === 'deck' ? '(athwartships)' : '(horizontal)'}</text>
+        <text x="4" y="-34">y {inp.panelPlane === 'deck' ? '(fore–aft)' : '(up)'}</text>
+      </g>
       <text x={W / 2} y={H - 10} text-anchor="middle" font-size="12">
         {circle ? `R = ${fmt(R)} mm · ` : `${fmt(Bw)} × ${fmt(Lh)} mm · `}
-        {lay.stiffeners.length} stiffeners at {fmt(inp.stiffeners.spacing_mm)} mm
-        {lay.transverses.length ? ` · ${lay.transverses.length} transverses (thin lines)${valid && colourByU ? `, max U ${fmt(trU, 2)}` : ''}` : ''}
-        {lay.girders.length ? ` · ${lay.girders.length} girder${lay.girders.length > 1 ? 's' : ''}` : ''}
+        {lay.stiffeners.length} {names.stiffener.many} at {fmt(inp.stiffeners.spacing_mm)} mm
+        {lay.transverses.length ? ` · ${lay.transverses.length} ${names.transverse.many}${valid && colourByU ? `, max U ${fmt(trU, 2)}` : ''}` : ''}
+        {lay.girders.length ? ` · ${lay.girders.length} ${lay.girders.length > 1 ? names.girder.many : names.girder.one.toLowerCase()}` : ''}
         {circle ? ' · c = chord (mm)' : ''}
       </text>
       <text x={8} y={20} font-size="12" fill="#5b6470">
-        p = {fmt(r.p_MPa * 1000, 3)} kPa on the {inp.pressure.side === 'plate' ? 'plated' : 'stiffener'} side · plating spans to the {vDir ? 'stiffeners' : 'transverses'} · shaded: direct to the boundary · plate max {fmt(plateGov, 3)} MPa
+        p = {fmt(r.p_MPa * 1000, 3)} kPa on the {inp.pressure.side === 'plate' ? 'plated' : 'stiffener'} side · plating spans to the {vDir ? names.stiffener.many : names.transverse.many} · shaded: direct to the boundary · plate max {fmt(plateGov, 3)} MPa
       </text>
     </svg>
   );

@@ -10,7 +10,7 @@
 // EQ-31 strip area between offsets d₁ < d₂: A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² asin(d/R)
 // (∫ c(d) dd, DER). EQ-32 member segments from line–line and line–circle intersections (DER).
 
-import type { ProjectInputs } from './types';
+import type { PanelPlane, ProjectInputs } from './types';
 
 export class GeometryError extends Error {}
 
@@ -33,7 +33,32 @@ export function stripArea(R: number, d1: number, d2: number): number {
 }
 
 export type Family = 'stiffener' | 'transverse' | 'girder';
-export const FAMILY_LABEL: Record<Family, string> = { stiffener: 'Stiffener', transverse: 'Transverse', girder: 'Girder' };
+export interface FamilyWords {
+  /** Singular name, e.g. "Vertical stiffener" (member k is "Vertical stiffener k"). */
+  one: string;
+  /** Plural, lower case, e.g. "vertical stiffeners". */
+  many: string;
+  /** Short plan label prefix, e.g. "VS" (VS1, VS2 …). */
+  short: string;
+  /** Direction in plan, in words. */
+  runs: string;
+}
+
+/** Member names by panel plane (feedback round 1): a bulkhead's stiffeners are vertical and its
+ *  girders horizontal; a deck's stiffeners are longitudinals and its girders transverse. */
+export function familyWords(plane: PanelPlane): Record<Family, FamilyWords> {
+  return plane === 'deck'
+    ? {
+        stiffener: { one: 'Longitudinal', many: 'longitudinals', short: 'L', runs: 'fore and aft (y)' },
+        transverse: { one: 'Transverse stiffener', many: 'transverse stiffeners', short: 'TS', runs: 'athwartships (x)' },
+        girder: { one: 'Transverse girder', many: 'transverse girders', short: 'TG', runs: 'athwartships (x)' },
+      }
+    : {
+        stiffener: { one: 'Vertical stiffener', many: 'vertical stiffeners', short: 'VS', runs: 'vertically (y)' },
+        transverse: { one: 'Transverse stiffener', many: 'transverse stiffeners', short: 'TS', runs: 'horizontally (x)' },
+        girder: { one: 'Horizontal girder', many: 'horizontal girders', short: 'HG', runs: 'horizontally (x)' },
+      };
+}
 
 export interface Strip {
   /** Limits across the member (x for a stiffener, y for a horizontal member). */
@@ -80,6 +105,8 @@ export interface Layout {
   yMax: number;
   /** Plating area inside the boundary (B·L or πR²). */
   area: number;
+  /** Member family names for this panel plane. */
+  names: Record<Family, FamilyWords>;
   /** Direction of the members the plating spans to: 'v' = stiffeners, 'h' = transverses (+ girders). */
   pressureDir: 'v' | 'h';
   members: MemberLine[];
@@ -186,10 +213,11 @@ export function buildLayout(inp: ProjectInputs): Layout {
     }
     return dir === 'v' ? [0, bd.span_mm] : [0, bd.width_mm];
   };
+  const names = familyWords(inp.panelPlane);
   const members: MemberLine[] = [];
   const add = (family: Family, dir: 'v' | 'h', pos: number, k: number) => {
     const [s0, s1] = extent(dir, pos);
-    members.push({ id: members.length, family, k, name: `${FAMILY_LABEL[family]} ${k}`, dir, pos, s0, s1, span: s1 - s0, b: NaN, strip: null, crossings: [] });
+    members.push({ id: members.length, family, k, name: `${names[family].one} ${k}`, dir, pos, s0, s1, span: s1 - s0, b: NaN, strip: null, crossings: [] });
   };
   xs.forEach((x, i) => add('stiffener', 'v', x, i + 1));
   tys.forEach((y, i) => add('transverse', 'h', y, i + 1));
@@ -244,6 +272,7 @@ export function buildLayout(inp: ProjectInputs): Layout {
     yMin,
     yMax,
     area,
+    names,
     pressureDir,
     members,
     stiffeners: members.filter((m) => m.family === 'stiffener'),

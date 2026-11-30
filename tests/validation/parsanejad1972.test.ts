@@ -39,7 +39,7 @@ describe('Load path by stiffness (P-24) on SG-1', () => {
     expect(t!.k_N_per_mm / s!.k_N_per_mm).toBeGreaterThan(10);
   });
   it('Method A and Method B agree on the longitudinals within 15% (the type-fixed order gave U = 3.99 vs 0.18)', () => {
-    for (const row of rows.filter((x) => x.member.startsWith('Stiffener'))) expect(Math.abs(row.UA - row.UB) / row.UB).toBeLessThan(0.15);
+    for (const row of rows.filter((x) => x.member.startsWith('Longitudinal'))) expect(Math.abs(row.UA - row.UB) / row.UB).toBeLessThan(0.15);
   });
   it('the type-fixed order is still available and is flagged (EQ-W18)', () => {
     const e = sg1();

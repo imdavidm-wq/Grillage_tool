@@ -182,8 +182,8 @@ describe('Two levels on a circle: crossings and Method A hand check (class Q/M)'
     const half = Math.sqrt(R * R - 3300 * 3300); // 1166 mm
     const g = lay.girders[1]!;
     expectRel(g.span, 2 * half, TOL.T0);
-    expect(g.crossings.map((c) => lay.members[c]!.name)).toEqual(["Stiffener 5", "Stiffener 6", "Stiffener 7"]); // x = −600, 0, 600
-    expect(lay.stiffeners[0]!.crossings.map((c) => lay.members[c]!.name)).toEqual(["Girder 1"]);
+    expect(g.crossings.map((c) => lay.members[c]!.name)).toEqual(["Vertical stiffener 5", "Vertical stiffener 6", "Vertical stiffener 7"]); // x = −600, 0, 600
+    expect(lay.stiffeners[0]!.crossings.map((c) => lay.members[c]!.name)).toEqual(["Horizontal girder 1"]);
     allAuditsPass(runCalculation(e));
   });
   it('a girder crossed by no stiffener is reported (EQ-W15) and the run stays valid', () => {
@@ -193,7 +193,7 @@ describe('Two levels on a circle: crossings and Method A hand check (class Q/M)'
     const r = runCalculation(e);
     allAuditsPass(r);
     expect(r.layout!.girders[1]!.crossings).toEqual([]);
-    expect(r.warnings.some((w) => w.id === 'EQ-W15' && w.target === 'Girder 2')).toBe(true);
+    expect(r.warnings.some((w) => w.id === 'EQ-W15' && w.target === 'Horizontal girder 2')).toBe(true);
   });
   it('Method A, hinged stiffeners: girder load = Σ w_k (l_below + l_above)/2 from chords', () => {
     const e = exampleMajorBulkhead();
@@ -227,7 +227,7 @@ describe('EQ-W6 short chord near the boundary (class S)', () => {
     allAuditsPass(r);
     const w = r.warnings.find((x) => x.id === 'EQ-W6')!;
     expect(w.kind).toBe('applicability');
-    expect(w.target).toContain('Stiffeners 1, 7');
+    expect(w.target).toContain('Vertical stiffeners 1, 7');
     expect(r.verdict).toContain('OUTSIDE VALIDATED RANGE');
   });
   it('the example has no short-chord warning', () => {
@@ -342,7 +342,7 @@ describe('Crossings at the hull (EQ-W16, class S)', () => {
     e.girders!.positions_mm = [Math.sqrt(R * R - 3000 * 3000) - 0.5];
     const r = runCalculation(e);
     allAuditsPass(r);
-    expect(r.layout!.droppedCrossings).toEqual([{ a: 'Stiffener 1', b: 'Girder 1' }, { a: 'Stiffener 11', b: 'Girder 1' }]);
+    expect(r.layout!.droppedCrossings).toEqual([{ a: 'Vertical stiffener 1', b: 'Horizontal girder 1' }, { a: 'Vertical stiffener 11', b: 'Horizontal girder 1' }]);
     expect(r.layout!.stiffeners[0]!.crossings).toEqual([]);
     expect(r.warnings.filter((w) => w.id === 'EQ-W16')).toHaveLength(2);
   });
