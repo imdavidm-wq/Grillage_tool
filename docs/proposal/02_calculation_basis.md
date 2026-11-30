@@ -310,6 +310,11 @@ pre-v5 projects reproduce their results.
 |---|---|---|---|---|
 | EQ-27 | Family stiffness k = c·EI/L³ of the family's longest member, c = 48 (simply supported ends) or 192 (fixed ends); I with b_e from the uniform-load C_L (EQ-13) | DER from IDL | Mid-span point-load deflections PL³/48EI, PL³/192EI (Roark 7th Table 8.1 point-load cases, EQ-17) | A proxy for which family attracts the load at a crossing; Method B needs no order |
 
+Warning added in feedback round 1: **EQ-W19** (applicability) a member's effective breadth exceeds the
+plating available to it (half-way to its parallel neighbours), so neighbouring plating would be counted
+twice. Only a user b_e on a girder or transverse can do this (Faulkner is capped, EQ-12; stiffener user
+values are validated). The cross-section tab draws b_e against the neighbours to make this visible.
+
 **Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
 and the η comparison remain Stage 4.
 
@@ -321,6 +326,7 @@ and the η comparison remain Stage 4.
 | EQ-N2 | Plot stations: ≥ 200 per member plus all breakpoints | NUM | Plotting only |
 | EQ-N3 | Linear solve: dense LU with partial pivoting; singularity tolerance relative to the matrix norm; AUD-06 residual | NUM | Systems are < 1000 DOF |
 | EQ-N4 | Unit conversion only at the input/output boundary | NUM | |
+| EQ-N5 | Deflection plot (feedback round 1): solved member deflections on member lines, zero on the boundary, transfinite (Coons) blend inside each bay, optionally plus each bay's Roark plate deflection (EQ-35/36) × sin πu sin πv (SS) or ¼(1−cos 2πu)(1−cos 2πv) (clamped). Plotting only; no check uses it. On a circle, bays cut by the hull are approximate | NUM | `src/engine/field.ts`; tests reproduce v(s) on every member line |
 | EQ-Q1 | t_w = r_tw h_w; b_f = r_bf h_w; t_f = r_tf h_w; flat bar t = r_t h | USR (ratios) | Heuristic generator, not a rule |
 | EQ-Q2 | Rounding: thicknesses up to the next available stock value; depths and widths up to the increment; then apply minimum dimensions | USR | Order stated in the report |
 | EQ-O1 | Bounded enumeration over user grids, with optional monotone pruning (only for checks verified monotone in the variable) | NUM | 01 §17 |

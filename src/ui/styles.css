@@ -106,3 +106,17 @@ dialog.inputdlg::backdrop { background: rgba(20, 25, 35, .18); }
 .legrow { display: flex; align-items: center; gap: .4rem; }
 .dlgbody .field { grid-template-columns: 1fr 15rem; }
 .view .legend svg { width: 36px; height: 14px; display: inline-block; flex: none; }
+.viewbar { display: flex; flex-wrap: wrap; gap: .6rem 1rem; align-items: center; font-size: .82rem; margin-bottom: .5rem; }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: 5px; overflow: hidden; }
+.seg button { border: none; background: #fff; padding: .25rem .7rem; cursor: pointer; font-size: .82rem; }
+.seg button.on { background: var(--accent); color: #fff; }
+.cbar { display: grid; grid-template-columns: auto minmax(0, 360px); gap: .2rem .6rem; align-items: center; font-size: .78rem; margin: .4rem 0; }
+.cbarramp { height: .8rem; border-radius: 2px; border: 1px solid var(--line); }
+.cbarticks { grid-column: 2; display: flex; justify-content: space-between; color: var(--muted); }
+.lpd .band path { transition: stroke-opacity .15s; }
+.lpd .band:hover path { stroke-opacity: .7; }
+table.ledger { border-collapse: collapse; width: 100%; font-size: .8rem; margin: .5rem 0; }
+table.ledger th, table.ledger td { border-bottom: 1px solid var(--line); padding: .25rem .4rem; text-align: left; vertical-align: top; }
+table.ledger td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+.okbox { border: 1px solid var(--pass); background: #eef8f0; color: #134e27; padding: .4rem .7rem; border-radius: 4px; font-size: .85rem; }
+.okbox p, .errbox p { margin: .2rem 0; }

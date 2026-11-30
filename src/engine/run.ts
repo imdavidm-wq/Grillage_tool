@@ -530,6 +530,10 @@ function boundaryWords(layout: Layout) {
 function memberWarnings(warnings: Warning[], name: string, eb: EffectiveBreadthResult, sec: SectionProps, share: number, span: number, ctx: Ctx, plateComp: number) {
   const { E_MPa: E, nu } = ctx.inputs.material;
   if (eb.capped) warnings.push({ id: 'EQ-W5', kind: 'informational', target: name, message: 'Faulkner effective breadth exceeded the tributary breadth and was capped at b_e = b.' });
+  // EQ-W19: only a user b_e can exceed b (Faulkner is capped, EQ-12; stiffener user values are validated).
+  const avail = ctx.layout.members.find((m) => m.name === name)?.b;
+  if (avail !== undefined && eb.be_mm > avail * (1 + 1e-9))
+    warnings.push({ id: 'EQ-W19', kind: 'applicability', target: name, message: `Effective breadth ${eb.be_mm.toFixed(0)} mm exceeds the plating available to this member (half-way to its neighbours): the neighbours' plating is counted twice. Check the user value.` });
   if (eb.fallback)
     warnings.push({
       id: 'EQ-W11',

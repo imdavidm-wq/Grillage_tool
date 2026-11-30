@@ -4,6 +4,7 @@
 
 import type { CalcResult } from '../engine/run';
 import { familyWords } from '../engine/geometry';
+import { ledgerMeaning } from './ledgerText';
 import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
 import { texToMathML, escapeHtml } from './mathml';
 
@@ -44,6 +45,7 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-N1': 'Extremes evaluated analytically at breakpoints and zero-shear / zero-slope points.',
   'EQ-N3': 'Dense Gaussian elimination with partial pivoting; residual and pivot ratio reported (AUD-06).',
   'EQ-N4': 'Unit conversion at the input boundary.',
+  'EQ-N5': 'Deflection plot only: member deflections on member lines, Coons blend between them, plus each bay’s plate deflection × a mode shape. A plotting interpolation, not an FE field; no check uses it.',
 };
 
 const ASSUMPTIONS_STAGE1: [string, string][] = [
@@ -269,8 +271,9 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     );
 
   // 5b Load path and method comparison
-  h.push('<h3>Load path ledger</h3><table class="grid"><tr><th>Stage</th><th>Load (kN)</th></tr>');
-  for (const l of r.ledger) h.push(`<tr><td>${escapeHtml(l.label)}</td><td>${fmt(l.value_N / 1000, 5)}</td></tr>`);
+  h.push('<h3>Load path ledger</h3><table class="grid"><tr><th>Stage</th><th>Load (kN)</th><th>What it means</th></tr>');
+  for (const l of r.ledger)
+    h.push(`<tr><td>${escapeHtml(l.label)}</td><td>${fmt(l.value_N / 1000, 5)}</td><td class="small">${r.layout ? escapeHtml(ledgerMeaning(l, r.layout.names)) : ''}</td></tr>`);
   h.push('</table>');
   if (r.comparison) {
     h.push(

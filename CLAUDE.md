@@ -25,8 +25,10 @@ older, superseded draft, kept for context only.
   P-24, plateSpansTo auto P-23, sliver-bay input error P-25; regression and
   Parsanejad SG-1 validation suite in `tests/validation/`, run by `npm test`);
   step 2 done (input rail + dialogs, one-screen layout, panelPlane bulkhead/deck
-  member names, plan labels VS/TS/HG and line width by relative I); steps 3-5
-  (deflection/load-path/b_e visuals, Word export, learning mode) pending; 3D export, CSV batch and
+  member names, plan labels VS/TS/HG and line width by relative I); step 3 done (Deflection tab: contour + 3D with
+  true-scale magnification, field EQ-N5 in `engine/field.ts`; Load path tab:
+  flow diagram + ledger meanings; Cross-section & b_e check, EQ-W19); steps 4-5
+  (Word export, learning mode) pending; 3D export, CSV batch and
   axial/buckling are in `docs/ideas_backlog.md`. Then Stage 4
   (same-level crossing primaries, η comparison; deck preset).
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).

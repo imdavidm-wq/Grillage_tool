@@ -7,9 +7,12 @@ import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
 import { InputRail } from './InputRail';
+import { DeflectionView } from './DeflectionView';
+import { LoadPathDiagram } from './LoadPathDiagram';
+import { EffectiveBreadthCheck } from './SectionCheck';
 import { PlanView, PlanLegend, SectionView, MemberView, uColour } from './drawings';
 
-type Tab = 'plan' | 'section' | 'member' | 'report';
+type Tab = 'plan' | 'deflection' | 'loadpath' | 'section' | 'member' | 'report';
 
 const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Minor bulkhead', exampleInputs],
@@ -120,9 +123,9 @@ export function App() {
         <InputRail inp={inp} update={update} errors={liveErrors} />
         <div class="card main">
           <div class="tabs">
-            {(['plan', 'section', 'member', 'report'] as Tab[]).map((t) => (
-              <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)}>
-                {{ plan: 'Plan & load path', section: 'Cross-section', member: 'Member diagrams', report: 'Calculation report' }[t]}
+            {(['plan', 'deflection', 'loadpath', 'section', 'member', 'report'] as Tab[]).map((t) => (
+              <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)} data-learn={`tab.${t}`}>
+                {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', report: 'Calculation report' }[t]}
               </button>
             ))}
             {(tab === 'section' || tab === 'member') && r.members.length > 1 && (
@@ -147,10 +150,20 @@ export function App() {
               <>
                 <PlanView r={r} colourByU={colourByU} />
                 <PlanLegend r={r} />
+              </>
+            ) : tab === 'deflection' ? (
+              <DeflectionView r={r} />
+            ) : tab === 'loadpath' ? (
+              <>
+                <LoadPathDiagram r={r} />
                 <LoadPath r={r} />
               </>
             ) : tab === 'section' && member ? (
-              <SectionView m={member} />
+              <>
+                <EffectiveBreadthCheck r={r} m={member} />
+                <h4 style={{ margin: '1rem 0 .3rem' }}>Composite section used in the calculation</h4>
+                <SectionView m={member} />
+              </>
             ) : tab === 'member' && member ? (
               <MemberView m={member} />
             ) : tab === 'report' ? (
@@ -208,7 +221,12 @@ export function App() {
             <div class="kv">
               <span class="muted">Mass</span>
               <span>{fmt(r.mass.total_kg, 3)} kg ({fmt(r.mass.perArea_kg_m2, 3)} kg/m²)</span>
-              <span class="muted">plate {fmt(r.mass.plate_kg, 3)} kg · stiffeners {fmt(r.mass.stiffeners_kg, 3)} kg{r.mass.girders_kg > 0 ? ` · girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}</span>
+              <span class="muted">
+                plate {fmt(r.mass.plate_kg, 3)} kg · {r.layout?.names.stiffener.many} {fmt(r.mass.stiffeners_kg, 3)} kg
+                {r.mass.transverses_kg > 0 ? ` · transverse stiffeners ${fmt(r.mass.transverses_kg, 3)} kg` : ''}
+                {r.mass.girders_kg > 0 ? ` · ${r.layout?.names.girder.many} ${fmt(r.mass.girders_kg, 3)} kg` : ''}
+              </span>
+              <span class="muted" style={{ fontSize: '.75rem' }}>Weight comparison and scantling search come with Stages 5–6.</span>
             </div>
           )}
           {r.sensitivity?.governing && (
