@@ -27,8 +27,10 @@ older, superseded draft, kept for context only.
   step 2 done (input rail + dialogs, one-screen layout, panelPlane bulkhead/deck
   member names, plan labels VS/TS/HG and line width by relative I); step 3 done (Deflection tab: contour + 3D with
   true-scale magnification, field EQ-N5 in `engine/field.ts`; Load path tab:
-  flow diagram + ledger meanings; Cross-section & b_e check, EQ-W19); steps 4-5
-  (Word export, learning mode) pending; 3D export, CSV batch and
+  flow diagram + ledger meanings; Cross-section & b_e check, EQ-W19); step 4 done (Word .docx
+  export: report body HTML converted to WordprocessingML with native OMML
+  equations and PNG figures; own stored-ZIP writer, no new dependency); step 5
+  (learning mode) pending; 3D export, CSV batch and
   axial/buckling are in `docs/ideas_backlog.md`. Then Stage 4
   (same-level crossing primaries, η comparison; deck preset).
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).

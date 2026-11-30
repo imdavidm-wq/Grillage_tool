@@ -7,7 +7,7 @@ import { fmt } from '../engine/record';
 import { deflectionField, type DeflectionField } from '../engine/field';
 import { planPoint } from '../engine/geometry';
 
-type MapName = 'sequential' | 'rainbow';
+export type MapName = 'sequential' | 'rainbow';
 
 /** Sequential single-hue ramp (light → dark blue): magnitude reads in greyscale and for colour-blind viewers. */
 const SEQ: [number, number, number][] = [
@@ -85,10 +85,8 @@ function ColourBar({ map, wmax }: { map: MapName; wmax: number }) {
   );
 }
 
-function Contour({ r, f, map, wmax }: { r: CalcResult; f: DeflectionField; map: MapName; wmax: number }) {
+export function contourGeometry(r: CalcResult) {
   const lay = r.layout!;
-  const ref = useRef<HTMLCanvasElement>(null);
-  const [tip, setTip] = useState<string | null>(null);
   const W = 760;
   const pad = 24;
   const Bw = lay.xMax - lay.xMin;
@@ -97,10 +95,15 @@ function Contour({ r, f, map, wmax }: { r: CalcResult; f: DeflectionField; map: 
   const H = Math.round(Lh * sc + 2 * pad);
   const X = (x: number) => pad + (x - lay.xMin) * sc;
   const Y = (y: number) => H - pad - (y - lay.yMin) * sc;
-  useEffect(() => {
-    const cv = ref.current;
-    if (!cv) return;
-    const dpr = window.devicePixelRatio || 1;
+  return { W, H, pad, sc, X, Y };
+}
+
+export function paintContour(cv: HTMLCanvasElement, r: CalcResult, f: DeflectionField, map: MapName, wmax: number, dpr = window.devicePixelRatio || 1) {
+  const lay = r.layout!;
+  const { W, H, pad, sc, X, Y } = contourGeometry(r);
+  const Bw = lay.xMax - lay.xMin;
+  const Lh = lay.yMax - lay.yMin;
+  {
     cv.width = W * dpr;
     cv.height = H * dpr;
     const g = cv.getContext('2d')!;
@@ -144,7 +147,17 @@ function Contour({ r, f, map, wmax }: { r: CalcResult; f: DeflectionField; map: 
     g.fillStyle = '#16191d';
     g.font = '12px Segoe UI, sans-serif';
     g.fillText(`max ${fmt(f.max.w, 3)} mm`, X(f.max.x) + 8, Y(f.max.y) - 8);
-  }, [f, map, wmax, W, H]);
+  }
+}
+
+function Contour({ r, f, map, wmax }: { r: CalcResult; f: DeflectionField; map: MapName; wmax: number }) {
+  const lay = r.layout!;
+  const ref = useRef<HTMLCanvasElement>(null);
+  const [tip, setTip] = useState<string | null>(null);
+  const { W, H, pad, sc } = contourGeometry(r);
+  useEffect(() => {
+    if (ref.current) paintContour(ref.current, r, f, map, wmax);
+  }, [f, map, wmax]);
   return (
     <div style={{ position: 'relative' }}>
       <canvas

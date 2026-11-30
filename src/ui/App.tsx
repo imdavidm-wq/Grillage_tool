@@ -7,6 +7,7 @@ import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
 import { InputRail } from './InputRail';
+import { exportWord } from './exportWord';
 import { DeflectionView } from './DeflectionView';
 import { LoadPathDiagram } from './LoadPathDiagram';
 import { EffectiveBreadthCheck } from './SectionCheck';
@@ -105,7 +106,17 @@ export function App() {
           <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) openFile(f); (e.target as HTMLInputElement).value = ''; }} />
         </label>
         <button onClick={() => download(`${safeName(inp.title)}.grillage.json`, serialiseProject(inp, notes), 'application/json')}>Save</button>
-        <button onClick={() => download(`${safeName(inp.title)}_report.html`, reportDocument(r), 'text/html')} disabled={stale} title={stale ? 'Run the calculation first' : ''}>Export report</button>
+        <button
+          onClick={() => void exportWord(r, `${safeName(inp.title)}_report.docx`)}
+          disabled={stale || !(r.status === 'PASS' || r.status === 'FAIL' || r.status === 'CALCULATION INVALID')}
+          title={stale ? 'Run the calculation first' : 'Calculation report as a Word document, with figures'}
+          data-learn="export.word"
+        >
+          Export Word
+        </button>
+        <button onClick={() => download(`${safeName(inp.title)}_report.html`, reportDocument(r), 'text/html')} disabled={stale} title={stale ? 'Run the calculation first' : 'Calculation report as a standalone web page'}>
+          HTML
+        </button>
         <button onClick={() => { setTab('report'); setTimeout(() => window.print(), 50); }} disabled={stale}>Print / PDF</button>
         <label class="autorun" title="Recalculate automatically shortly after each change">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto((e.target as HTMLInputElement).checked)} /> Auto
