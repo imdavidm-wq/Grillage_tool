@@ -313,6 +313,18 @@ function LoadPath({ r }: { r: CalcResult }) {
                 {row.member}: {fmt(row.UA, 3)} → <b>{fmt(row.UB, 3)}</b>
               </span>
             ))}
+          {r.comparison.eta && (
+            <>
+              <span class="muted">
+                η = K/ΣK estimate (EQ-20, comparison only) <Info id="eta" />
+              </span>
+              {r.comparison.eta.families.map((f, i) => (
+                <span key={f}>
+                  {r.layout?.names[f].many}: η {fmt(r.comparison!.eta!.result.eta[i]!, 3)} · Method B share {fmt(r.comparison!.eta!.shareB[i]!, 3)}
+                </span>
+              ))}
+            </>
+          )}
           <span class="muted">Verdict uses Method B. Girder/stiffener deflection ratio {fmt(r.comparison.supportFlexibility, 2)}.</span>
         </div>
       )}

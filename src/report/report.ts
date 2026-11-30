@@ -31,6 +31,7 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-22/23': 'Direct-stiffness beam grid (EQ-22, EQ-23).',
   'EQ-25': 'Statics: reactions from equilibrium; reactions of one level applied as point loads on the next.',
   'EQ-26': 'Equipment footprint on plating spread as pressure over the footprint and routed by tributary strips (idealisation).',
+  'EQ-20': 'Rankine–Grashof two-family split η_i = K_i/ΣK, K = EI/(C s L⁴), C = 5/384 (SS) or 1/384 (fixed), Roark 7th Table 8.1 cases 2e/2d, printed p. 193 (derived; comparison only, never the acceptance basis, not conservative: about 20–27% low on the central moment relative to a torsion-free point-connected grid, 04 R4).',
   'EQ-27': 'Method A order by stiffness: family stiffness k = c·EI/L³ of its longest member, c = 48 (SS) or 192 (fixed), derived from the mid-span point-load deflections PL³/48EI and PL³/192EI (point-load cases of Roark 7th Table 8.1, EQ-17, printed p. 190); the softer family is supported by the stiffer (P-24, idealisation).',
   'EQ-30': 'Chord of a straight member crossing a circle, c = 2√(R² − d²) (derived, Pythagoras).',
   'EQ-31': 'Area of the circle between two parallel lines, A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² arcsin(d/R) (derived, ∫ c(d) dd).',
@@ -105,7 +106,7 @@ function stepHtml(st: Step, n: string): string {
 function structureText(r: CalcResult): string {
   const lv = r.comparison?.levels;
   const w = familyWords(planeOf(r.inputs.structureType));
-  const fams = [r.inputs.transverses ? w.transverse.many : '', w.stiffener.many, r.inputs.girders ? w.girder.many : ''].filter(Boolean).join(', ');
+  const fams = [r.inputs.transverses ? w.transverse.many : '', w.stiffener.many, r.inputs.girders ? w.girder.many : '', r.inputs.vgirders ? w.vgirder.many : ''].filter(Boolean).join(', ');
   const path = lv ? `${lv.length} level${lv.length > 1 ? 's' : ''} in series (${lv.map((f) => w[f].many).join(' → ')})` : 'one level';
   const base =
     r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : r.inputs.structureType === 'deck' ? 'Deck panel, rectangular boundary' : 'Minor bulkhead, rectangular boundary';
@@ -143,7 +144,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   if (r.status === 'CALCULATION INVALID')
     h.push('<p class="invalid-text">One or more audit checks failed (section 6). No PASS/FAIL verdict is given.</p>');
   h.push(
-    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg${r.mass.transverses_kg > 0 ? `; transverse stiffeners ${fmt(r.mass.transverses_kg, 3)} kg` : ""}${r.mass.girders_kg > 0 ? `; girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
+    `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg${r.mass.transverses_kg > 0 ? `; transverse stiffeners ${fmt(r.mass.transverses_kg, 3)} kg` : ""}${r.mass.girders_kg > 0 ? `; girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}${r.mass.vgirders_kg > 0 ? `; vertical girders ${fmt(r.mass.vgirders_kg, 3)} kg` : ""}; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
   );
 
   // 2 Inputs
@@ -193,7 +194,15 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   h.push(
     `<tr><th>Plating spans to (P-05)</th><td>${spansTo === 'transverses' ? 'transverse stiffeners (and the parallel girders, P-21)' : 'stiffeners'}${inp.plateSpansTo === 'auto' ? ' — chosen automatically as the closer-spaced family (P-23)' : ''}</td></tr>`,
   );
-  if (inp.girders || inp.transverses)
+  if (inp.vgirders) {
+    const v = inp.vgirders;
+    const vs = v.section;
+    const vsTxt = vs.type === 'T' ? `T: web ${vs.hw_mm} × ${vs.tw_mm} mm, flange ${vs.bf_mm} × ${vs.tf_mm} mm` : `Flat bar ${vs.h_mm} × ${vs.t_mm} mm`;
+    h.push(
+      `<tr><th>${escapeHtml(familyWords(planeOf(inp.structureType)).vgirder.one)}s (Stage 4)</th><td>${escapeHtml(`at x = ${v.positions_mm.join(', ')} mm ${bd.shape === 'rectangle' ? 'from the left boundary' : 'from the centre'}, ${v.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${vsTxt}; continuous through the horizontal girders; effective breadth ${v.effectiveBreadth.method}`)}</td></tr>`,
+    );
+  }
+  if (inp.girders || inp.transverses || inp.vgirders)
     h.push(
       `<tr><th>Method A load path (P-24)</th><td>${inp.loadPathOrder === 'stiffness' ? 'by stiffness: each family supported by the stiffer crossing families (EQ-27)' : 'declared by member type: transverses → stiffeners → girders'}</td></tr>`,
     );
@@ -227,7 +236,11 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
           ],
     );
   if (inp.transverses && inp.plateSpansTo === 'auto') extra.push(['P-23', 'Plating spans to the closer-spaced family (the short side of the plate bay); a tie goes to the stiffeners.']);
-  if ((inp.girders || inp.transverses) && byStiff)
+  if (inp.girders && inp.vgirders)
+    extra.push(['P-26', 'Horizontal and vertical girders cross at the same level: Method A solves them together as one grid on the boundary, with the loads received from the level below; lower levels sit on rigid supports. Crossings between girders are continuous.']);
+  if (inp.structureType === 'deck' && inp.transverses)
+    extra.push(['D-F', 'Deck topology: longitudinals and transverse stiffeners are connected at every crossing (continuous through each other unless intercostal is chosen).']);
+  if ((inp.girders || inp.transverses || inp.vgirders) && byStiff)
     extra.push(['P-24', 'Method A order by stiffness: where families cross, the softer (lower k = c·EI/L³ of its longest member) is supported by the stiffer, each level on rigid supports. Hinged or intercostal connections can fix part of the order. Method B does not use this order.']);
   for (const [id, t] of [...ASSUMPTIONS_STAGE1, ...(bd.shape === 'circle' ? ASSUMPTIONS_CIRCLE : []), ...extra]) h.push(`<tr><th>${id}</th><td>${escapeHtml(t)}</td></tr>`);
   h.push('</table><p class="small">Evidence categories: ' + Object.entries(CATEGORY_LABEL).map(([k, v]) => `<span class="cat cat-${k}">${k}</span> ${escapeHtml(v)}`).join(' · ') + '</p>');
@@ -289,6 +302,20 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
       h.push(`<tr><td>${i + 1}. ${escapeHtml(k.family)}</td><td>${escapeHtml(k.member)}</td><td>${fmt(k.L_mm)}</td><td>${fmt(k.be_mm)}</td><td>${fmt(k.I_mm4)}</td><td>${k.end} (c = ${k.c})</td><td>${fmt(k.k_N_per_mm)}</td></tr>`),
     );
     h.push('</table><p class="small">Rank 1 is the softest. EQ-27: b_e from the uniform-load C_L, longest member of each family.</p>');
+    if (cmp.eta) {
+      const e = cmp.eta;
+      const nm = familyWords(planeOf(inp.structureType));
+      h.push(
+        '<h3>Rankine–Grashof estimate η = K/ΣK (EQ-20) — comparison only</h3><p class="small">Quick hand estimate of how the two crossing families share the pressure, shown beside the coupled grid (Method B). It is not the acceptance basis and is not conservative: relative to a torsion-free, point-connected grid with all pressure on one family it underestimates the central-member moment by about 20–27% (04 R4).</p>',
+      );
+      h.push('<table class="grid"><tr><th>Family</th><th>L (mm)</th><th>s (mm)</th><th>I (mm⁴)</th><th>C</th><th>K = EI/(C s L⁴) (MPa/mm)</th><th>η (estimate)</th><th>Share to the boundary, Method B</th><th>Difference</th></tr>');
+      e.families.forEach((f, i) =>
+        h.push(
+          `<tr><td>${escapeHtml(nm[f].many)}</td><td>${fmt(e.L[i]!)}</td><td>${fmt(e.s[i]!)}</td><td>${fmt(e.I[i]!)}</td><td>${e.result.C[i] === 5 / 384 ? '5/384' : '1/384'}</td><td>${fmt(e.result.K[i]!)}</td><td>${fmt(e.result.eta[i]!, 4)}</td><td>${fmt(e.shareB[i]!, 4)}</td><td>${fmt(e.result.eta[i]! - e.shareB[i]!, 3)}</td></tr>`,
+        ),
+      );
+      h.push(`</table><p class="small">Common deflection by the estimate δ = p/ΣK = ${fmt(e.result.delta, 4)} mm. Σ η = 1 (AUD-07).${e.result.mixedEnds ? ' Different end conditions: the split is heuristic (EQ-W7).' : ''}</p>`);
+    }
     h.push('<table class="grid"><tr><th>Girder</th><th>Load from stiffeners, A (kN)</th><th>B (kN)</th><th>B / A</th></tr>');
     for (const g of r.comparison.girderLoads)
       h.push(`<tr><td>${escapeHtml(g.girder)}</td><td>${fmt(g.A / 1000, 4)}</td><td>${fmt(g.B / 1000, 4)}</td><td>${g.A !== 0 ? fmt(g.B / g.A, 3) : '—'}</td></tr>`);
@@ -331,6 +358,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   for (const g of r.groups) for (const s of g.steps) if (s.ref) s.ref.split(/[/,]/).forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
   for (const ck of r.checks) ck.ref.split('/').forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
   if (r.comparison?.orderBasis === 'stiffness') used.add('EQ-27');
+  if (r.comparison?.eta) used.add('EQ-20');
   h.push('<h2>8 Equation register extract</h2><table class="grid">');
   for (const id of [...used].sort()) if (EQ_REGISTER[id]) h.push(`<tr><th>${id}</th><td>${escapeHtml(EQ_REGISTER[id]!)}</td></tr>`);
   h.push('</table><p class="small">Full register: docs/proposal/02_calculation_basis.md.</p>');

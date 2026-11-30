@@ -330,6 +330,13 @@ position reproduces the run without it, T0); B9 form through the full engine (po
 crossing of a horizontal and a vertical girder, no pressure: Method A split ∝ I/L³, T0′); all audits
 on a major bulkhead with two vertical webs (`tests/verification/stage4.test.ts`).
 
+**η comparison (implemented 2026-11-30).** EQ-20 is computed (`src/engine/eta.ts`) when exactly two
+member families cross, with K_i from each family's longest member (I with its b_e), pitch s_i = mean
+attached breadth, and shown beside the Method B share of the boundary reactions of the two families;
+labelled "comparison only, not conservative" with the R4 wording. AUD-07 (Σ η = 1) and EQ-W7
+(C₁ ≠ C₂, informational) run with it. Verification B10, V-E2, V-E3 and V-K5 (second-order convergence of
+the discrete grid to the H = 0 orthotropic series; R-007).
+
 **Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
 and the η comparison remain Stage 4.
 

@@ -173,7 +173,7 @@ export const LEARN: Record<string, LearnEntry> = {
     what: 'Plate deflection is more than half its thickness.',
     physics:
       'Small-deflection plate theory assumes the plate bends without stretching. Beyond about δ/t = 0.5 membrane tension starts to carry load, so the real plate is stiffer and stresses redistribute. The tool’s plate numbers become conservative-but-wrong; a large-deflection method is needed for a real answer.',
-    read: 'Roark 7th ed. §11.11 [R-ROARK] (page TO CONFIRM); ' + ROARK_PLATE,
+    read: 'Roark 7th ed. §11.11, printed p. 448 [R-ROARK]; ' + ROARK_PLATE,
   },
   'EQ-W2': {
     title: 'Plating in compression near buckling (EQ-W2)',
@@ -187,7 +187,7 @@ export const LEARN: Record<string, LearnEntry> = {
     what: 'Span/depth is below 10.',
     physics:
       'Beam theory here ignores shear deformation. For short, deep members the web’s shear strain adds noticeably to deflection and changes how load is shared, so deflections are underestimated. Stresses from statics are still fine for a simply supported member.',
-    read: 'Timoshenko beam theory: R-TSOM (location TO CONFIRM)',
+    read: 'Roark 7th ed. §8.10 (shear deflection), printed p. 166 [R-ROARK]',
   },
   'EQ-W4': {
     title: 'Flexible supports (EQ-W4)',
@@ -280,6 +280,19 @@ export const LEARN: Record<string, LearnEntry> = {
       'Where two sets of primaries cross, neither is simply a support for the other: they share the load according to their stiffness. Method A therefore solves the crossing primaries together as one small grid on the boundary (P-26), with the lighter members sitting on them as rigid supports; Method B couples everything.',
     read: UDOEYO,
   },
+  'EQ-W7': {
+    title: 'η with mixed end conditions (EQ-W7)',
+    what: 'The two crossing families have different end fixity, so the η split is only heuristic.',
+    physics:
+      'The η formula assumes each family deflects in the same shape. With one simply supported and one fixed, the shapes differ and the single-point compatibility behind η no longer represents the whole grid. Use the Method B shares.',
+  },
+  eta: {
+    title: 'η = K/ΣK estimate',
+    what: 'The classic hand estimate of how two crossing families share the pressure, shown beside the grid answer.',
+    physics:
+      'Each family is treated as one beam carrying a fraction η of the pressure, and both are made to deflect the same amount at one point: η_i = K_i/ΣK with K = EI/(C s L⁴). Short, stiff, closely spaced members attract the load (note the L⁴). It is quick and good for intuition, but against a proper grid it misjudges the central members (about 20–27% low on the central moment in a torsion-free grid), so it is never the acceptance basis and never “conservative”.',
+    read: 'Rankine–Grashof two-way split [R-RG]; ' + CLARK,
+  },
   // ---- Audits -----------------------------------------------------------------------------
   'AUD-01': { title: 'Global equilibrium (AUD-01)', what: 'Applied load = sum of support reactions + plating that goes straight to the boundary.', physics: 'The first thing any checker does: if the loads do not balance, something is lost or counted twice.' },
   'AUD-02': { title: 'Family and node equilibrium (AUD-02)', what: 'Each family’s loads are accounted for, and the force one member gives at a crossing equals what the other takes.', physics: 'Newton’s third law at every joint.' },
@@ -287,6 +300,7 @@ export const LEARN: Record<string, LearnEntry> = {
   'AUD-04': { title: 'Area closure (AUD-04)', what: 'The tributary strips add up to the whole plated area.', physics: 'No pressure lost or double counted when the plating is shared out.' },
   'AUD-05': { title: 'Compatibility (AUD-05)', what: 'Deflections at each crossing recomputed independently by closed form match the grid.', physics: 'Members that are joined must deflect together; a second, independent method confirms it.' },
   'AUD-06': { title: 'Solver residual (AUD-06)', what: 'How exactly the stiffness equations were solved.', physics: 'A numerical health check; ill-conditioned models show up here.' },
+  'AUD-07': { title: 'η sums to one (AUD-07)', what: 'The two η fractions add up to the whole pressure.', physics: 'A bookkeeping check on the hand estimate: no pressure lost or invented.' },
   'AUD-08': { title: 'Finite results (AUD-08)', what: 'No NaN or infinite numbers.', physics: 'Catches degenerate inputs that slipped through.' },
   'AUD-09': { title: 'Section datum check (AUD-09)', what: 'I about the neutral axis is the same whatever reference line it is computed from.', physics: 'Guards the parallel-axis bookkeeping in the section properties.' },
 };

@@ -25,6 +25,7 @@ import { platePanel, type PlateResult } from './plate';
 import { solveGrid, scanRoots, GridError, type GridMember, type GridMemberResult, type GridNode } from './beamGrid';
 import { buildLayout, stripF, GeometryError, planPoint, FAMILIES, isPrimary, type Family, type Layout, type MemberLine } from './geometry';
 import { rankFamilies, type FamilyRank } from './hierarchy';
+import { etaEstimate, type EtaResult } from './eta';
 
 export const ENGINE_VERSION = '0.4.0';
 
@@ -147,6 +148,8 @@ export interface CalcResult {
     levels: Family[];
     /** Method A levels; a level with two families (crossing primaries, P-26) is solved as one grid. */
     groups: Family[][];
+    /** EQ-20 Rankine–Grashof estimate (comparison only) when exactly two families cross; null otherwise. */
+    eta: { families: [Family, Family]; s: [number, number]; L: [number, number]; I: [number, number]; result: EtaResult; shareB: [number, number] } | null;
     /** How the Method A order was chosen (P-24) and the stiffness ranking behind it. */
     orderBasis: 'stiffness' | 'declared';
     ranking: FamilyRank[];
@@ -1365,6 +1368,39 @@ function multiLevel(ctx: Ctx): Part {
     for (const c of memberChecks(m.name, sec2, res.sol, { value: res.deflection.value * scaleDef, limit: res.deflection.limit }).list) if (!gov || c.U > gov.U) gov = c;
   }
 
+  // ---- η estimate (EQ-20): exactly two crossing families --------------------------------------
+  const dirOfF = (x: Family) => (x === 'stiffener' || x === 'vgirder' ? 'v' : 'h');
+  let eta: NonNullable<CalcResult['comparison']>['eta'] = null;
+  if (fams.length === 2 && dirOfF(fams[0]!) !== dirOfF(fams[1]!)) {
+    const two = fams as [Family, Family];
+    const rep = two.map((x) => M.filter((m) => m.family === x).reduce((a, b) => (b.span > a.span ? b : a)));
+    const sOf = (x: Family) => {
+      const ms = M.filter((m) => m.family === x);
+      return ms.reduce((a, m) => a + m.b, 0) / ms.length;
+    };
+    const ins = two.map((x, i) => ({ E, I: sections[rep[i]!.id]!.sec.I, end: fam(rep[i]!).end, s: sOf(x), L: rep[i]!.span })) as [Parameters<typeof etaEstimate>[0][0], Parameters<typeof etaEstimate>[0][0]];
+    const result = etaEstimate(ins, p);
+    const toB = two.map((x) => famTotals.get(x)!.toBoundary);
+    const tot = toB[0]! + toB[1]!;
+    eta = {
+      families: two,
+      s: [ins[0].s, ins[1].s],
+      L: [ins[0].L, ins[1].L],
+      I: [ins[0].I, ins[1].I],
+      result,
+      shareB: [toB[0]! / tot, toB[1]! / tot],
+    };
+    const r7 = Math.abs(result.eta[0] + result.eta[1] - 1);
+    audits.push({ id: 'AUD-07', title: 'η estimate (EQ-20): Σ η = 1', residual: r7, tolerance: 1e-12, pass: r7 <= 1e-12 });
+    if (result.mixedEnds)
+      warnings.push({
+        id: 'EQ-W7',
+        kind: 'informational',
+        target: 'η estimate',
+        message: `The two families have different end conditions (C = ${result.C.map((c) => (c === 5 / 384 ? '5/384' : '1/384')).join(' and ')}), so the η split is heuristic (EQ-21). It is a comparison only; the verdict uses Method B.`,
+      });
+  }
+
   // ---- Ledger (Method B) ------------------------------------------------------------------------
   const ledger: CalcResult['ledger'] = [{ label: words.applied, value_N: applied, kind: 'applied' }];
   for (const f of fams) ledger.push({ label: `Applied directly to the ${NM(f)} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load, kind: 'direct', to: f });
@@ -1398,6 +1434,7 @@ function multiLevel(ctx: Ctx): Part {
       stiffenerEndsA_N: aEnds('stiffener'),
       levels: order,
       groups,
+      eta,
       orderBasis: byStiffness ? 'stiffness' : 'declared',
       ranking: ranked.ranking,
     },
