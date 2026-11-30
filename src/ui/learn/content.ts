@@ -79,6 +79,34 @@ export const LEARN: Record<string, LearnEntry> = {
     what: 'Every input, assumption, equation, check, audit and warning, in order, for checking by hand.',
     physics: 'Treat it as the deliverable: a reviewer should be able to follow each number from the inputs. Export it to Word to mark it up.',
   },
+  'tab.explore': {
+    title: 'Explore',
+    what: 'Quick sizing from proportions, a search for the shallowest passing web, a sensitivity chart and a comparison with a saved baseline.',
+    physics: 'Use it to learn which inputs matter before you refine anything. Every number here is an ordinary calculation; the tab only proposes inputs.',
+  },
+  'explore.quick': {
+    title: 'Quick design from ratios',
+    what: 'Builds a section from one depth and your proportions, rounded to your stock thicknesses and increments.',
+    physics:
+      'Fabricated T-bars tend to keep similar proportions (web and flange thickness, flange width as fractions of depth), so one number — the depth — sizes the whole section. The ratios are your rules of thumb, not the tool’s; local buckling of slender webs and flanges is not checked here, so keep the proportions within what your rules allow.',
+  },
+  'explore.find': {
+    title: 'Find h_w',
+    what: 'Steps the depth up until the whole design passes, then checks a few deeper sections still pass.',
+    physics:
+      'Bending capacity grows roughly with depth², stiffness with depth³, so the first passing depth is usually the lightest for these proportions. Usually — rounding to stock can make a deeper section thinner-walled, and another member can govern, so the tool checks monotonicity instead of assuming it.',
+  },
+  'explore.sens': {
+    title: 'Sensitivity bars',
+    what: 'How the governing utilisation moves when one input changes by ±10 %.',
+    physics:
+      'Long bars are the inputs your answer depends on most: usually span (moment ∝ L²) and then spacing. If a +10 % span pushes U over 1, the design has little margin against a modest change in arrangement.',
+  },
+  'explore.baseline': {
+    title: 'Baseline',
+    what: 'A saved copy of a design to compare the current one against: verdict, utilisation, mass and deflection.',
+    physics: 'Set a baseline, change one thing, and read the difference. It is saved in the project file so the comparison survives closing the tool.',
+  },
   'export.word': {
     title: 'Export Word',
     what: 'The calculation report as a Word document, with native equations and the plan, load-path and deflection figures.',
@@ -318,6 +346,7 @@ export const TOUR: { target: string; id: string; tab?: string }[] = [
   { target: 'tab.member', id: 'tab.member', tab: 'member' },
   { target: 'audits', id: 'audits' },
   { target: 'warnings', id: 'EQ-W4' },
+  { target: 'tab.explore', id: 'tab.explore', tab: 'explore' },
   { target: 'tab.report', id: 'tab.report', tab: 'report' },
   { target: 'export.word', id: 'export.word' },
 ];

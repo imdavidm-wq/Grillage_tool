@@ -3,18 +3,19 @@ import type { ProjectInputs } from '../engine/types';
 import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
 import { validateInputs } from '../engine/validate';
 import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs } from '../engine/example';
-import { serialiseProject, parseProject } from '../engine/project';
+import { serialiseProject, parseProject, type Baseline } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS, methodAOrder } from '../report/report';
 import { InputRail } from './InputRail';
 import { exportWord } from './exportWord';
+import { ExploreView, baselineSummary } from './ExploreView';
 import { LearnProvider, Info, Explain, Tour } from './learn/Learn';
 import { DeflectionView } from './DeflectionView';
 import { LoadPathDiagram } from './LoadPathDiagram';
 import { EffectiveBreadthCheck } from './SectionCheck';
 import { PlanView, PlanLegend, SectionView, MemberView, uColour } from './drawings';
 
-type Tab = 'plan' | 'deflection' | 'loadpath' | 'section' | 'member' | 'report';
+type Tab = 'plan' | 'deflection' | 'loadpath' | 'section' | 'member' | 'explore' | 'report';
 
 const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Minor bulkhead', exampleInputs],
@@ -50,6 +51,8 @@ export function App() {
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [auto, setAuto] = useState(true);
   const [learn, setLearn] = useState(false);
+  const [baseline, setBaseline] = useState<Baseline | null>(null);
+  const baseRes = useMemo(() => (baseline ? runCalculation(baseline.inputs) : null), [baseline]);
   const [tour, setTour] = useState(false);
 
   const liveErrors = useMemo(() => validateInputs(inp), [inp]);
@@ -85,6 +88,7 @@ export function App() {
       setLoadErrors([]);
       setInp(r.inputs);
       setNotes(r.notes);
+      setBaseline(r.baseline);
       setResult(runCalculation(r.inputs));
       setStale(false);
     });
@@ -110,7 +114,7 @@ export function App() {
           Open…
           <input type="file" accept=".json,application/json" style={{ display: 'none' }} onChange={(e) => { const f = (e.target as HTMLInputElement).files?.[0]; if (f) openFile(f); (e.target as HTMLInputElement).value = ''; }} />
         </label>
-        <button onClick={() => download(`${safeName(inp.title)}.grillage.json`, serialiseProject(inp, notes), 'application/json')}>Save</button>
+        <button onClick={() => download(`${safeName(inp.title)}.grillage.json`, serialiseProject(inp, notes, new Date(), baseline), 'application/json')}>Save</button>
         <button
           onClick={() => void exportWord(r, `${safeName(inp.title)}_report.docx`)}
           disabled={stale || !(r.status === 'PASS' || r.status === 'FAIL' || r.status === 'CALCULATION INVALID')}
@@ -143,9 +147,9 @@ export function App() {
         <InputRail inp={inp} update={update} errors={liveErrors} />
         <div class="card main">
           <div class="tabs">
-            {(['plan', 'deflection', 'loadpath', 'section', 'member', 'report'] as Tab[]).map((t) => (
+            {(['plan', 'deflection', 'loadpath', 'section', 'member', 'explore', 'report'] as Tab[]).map((t) => (
               <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)} data-learn={`tab.${t}`}>
-                {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', report: 'Calculation report' }[t]}
+                {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', explore: 'Explore', report: 'Calculation report' }[t]}
                 <Info id={`tab.${t}`} />
               </button>
             ))}
@@ -187,6 +191,8 @@ export function App() {
               </>
             ) : tab === 'member' && member ? (
               <MemberView m={member} />
+            ) : tab === 'explore' ? (
+              <ExploreView inp={inp} update={update} r={r} baseline={baseline} setBaseline={setBaseline} />
             ) : tab === 'report' ? (
               <div class="reportview">
                 <style>{REPORT_CSS}</style>
@@ -252,7 +258,12 @@ export function App() {
                 {r.mass.transverses_kg > 0 ? ` · transverse stiffeners ${fmt(r.mass.transverses_kg, 3)} kg` : ''}
                 {r.mass.girders_kg > 0 ? ` · ${r.layout?.names.girder.many} ${fmt(r.mass.girders_kg, 3)} kg` : ''}
               </span>
-              <span class="muted" style={{ fontSize: '.75rem' }}>Weight comparison and scantling search come with Stages 5–6.</span>
+              {baseRes && valid && (
+                <span>
+                  vs baseline: mass {fmt((100 * (r.mass.total_kg - baseRes.mass.total_kg)) / baseRes.mass.total_kg, 3)} %, U {fmt(baselineSummary(baseRes).U, 3)} → {fmt(r.governing?.U ?? NaN, 3)}
+                </span>
+              )}
+              <span class="muted" style={{ fontSize: '.75rem' }}>Quick sizing, sensitivity and baseline comparison: Explore tab. Automatic scantling search comes with Stage 6.</span>
             </div>
           )}
           {r.sensitivity?.governing && (
