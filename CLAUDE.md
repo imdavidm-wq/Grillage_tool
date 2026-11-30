@@ -29,8 +29,9 @@ older, superseded draft, kept for context only.
   true-scale magnification, field EQ-N5 in `engine/field.ts`; Load path tab:
   flow diagram + ledger meanings; Cross-section & b_e check, EQ-W19); step 4 done (Word .docx
   export: report body HTML converted to WordprocessingML with native OMML
-  equations and PNG figures; own stored-ZIP writer, no new dependency); step 5
-  (learning mode) pending; 3D export, CSV batch and
+  equations and PNG figures; own stored-ZIP writer, no new dependency); step 5 done (learning mode:
+  (i) explanations from `src/ui/learn/content.ts`, guided tour, warning
+  explanations); all awaiting review; 3D export, CSV batch and
   axial/buckling are in `docs/ideas_backlog.md`. Then Stage 4
   (same-level crossing primaries, η comparison; deck preset).
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).

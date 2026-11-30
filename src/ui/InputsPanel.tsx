@@ -3,6 +3,7 @@
 import type { ProjectInputs, MemberLoadInput, SectionInput, StructureType, PanelPlane } from '../engine/types';
 import type { InputError } from '../engine/validate';
 import { buildLayout, stiffenerPositions, familyWords, type Layout } from '../engine/geometry';
+import { Info } from './learn/Learn';
 
 /** Layout for hints and default load positions only; the calculation builds its own. */
 function tryLayout(inp: ProjectInputs): Layout | null {
@@ -20,7 +21,7 @@ function Num(props: { label: string; value: number | null | undefined; unit?: st
   return (
     <label class="field">
       <span>
-        {props.label} {props.unit && <span class="unit">[{props.unit}]</span>}
+        {props.label} {props.unit && <span class="unit">[{props.unit}]</span>} {props.field && <Info id={`field.${props.field}`} />}
       </span>
       <input
         type="number"
@@ -36,10 +37,12 @@ function Num(props: { label: string; value: number | null | undefined; unit?: st
   );
 }
 
-function Sel<T extends string>(props: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void }) {
+function Sel<T extends string>(props: { label: string; value: T; options: [T, string][]; onChange: (v: T) => void; learn?: string }) {
   return (
     <label class="field">
-      <span>{props.label}</span>
+      <span>
+        {props.label} {props.learn && <Info id={props.learn} />}
+      </span>
       <select value={props.value} onChange={(e) => props.onChange((e.target as HTMLSelectElement).value as T)}>
         {props.options.map(([v, t]) => (
           <option value={v} key={v}>
@@ -264,6 +267,7 @@ export function InputSection({ inp, update, errors, section }: { inp: ProjectInp
               <>
                 <Sel
                   label="Plating spans to"
+              learn="plateSpansTo"
                   value={inp.plateSpansTo}
                   options={[['auto', 'Automatic: closer-spaced family (P-23)'], ['transverses', 'Transverse stiffeners'], ['stiffeners', 'Stiffeners']]}
                   onChange={(v) => update((d) => void (d.plateSpansTo = v))}
@@ -281,6 +285,7 @@ export function InputSection({ inp, update, errors, section }: { inp: ProjectInp
             )}
             <Sel
               label="Method A order"
+              learn="loadPathOrder"
               value={inp.loadPathOrder}
               options={[['stiffness', 'By stiffness (P-24)'], ['declared', 'By member type (fixed)']]}
               onChange={(v) => update((d) => void (d.loadPathOrder = v))}

@@ -8,6 +8,7 @@ import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
 import { InputRail } from './InputRail';
 import { exportWord } from './exportWord';
+import { LearnProvider, Info, Explain, Tour } from './learn/Learn';
 import { DeflectionView } from './DeflectionView';
 import { LoadPathDiagram } from './LoadPathDiagram';
 import { EffectiveBreadthCheck } from './SectionCheck';
@@ -46,6 +47,8 @@ export function App() {
   const [colourByU, setColourByU] = useState(true);
   const [loadErrors, setLoadErrors] = useState<string[]>([]);
   const [auto, setAuto] = useState(true);
+  const [learn, setLearn] = useState(false);
+  const [tour, setTour] = useState(false);
 
   const liveErrors = useMemo(() => validateInputs(inp), [inp]);
   const update = (fn: (d: ProjectInputs) => void) => {
@@ -93,7 +96,7 @@ export function App() {
   const checkTypes = [...new Set(r.checks.map((c) => c.title))];
 
   return (
-    <>
+    <LearnProvider on={learn}>
       <div class="topbar">
         <h1>Grillage Tool</h1>
         <span class="tag">PRELIMINARY DESIGN TOOL – not for substantiation · v{ENGINE_VERSION}</span>
@@ -118,6 +121,10 @@ export function App() {
           HTML
         </button>
         <button onClick={() => { setTab('report'); setTimeout(() => window.print(), 50); }} disabled={stale}>Print / PDF</button>
+        <label class="autorun" title="Show (i) explanations next to inputs, results and warnings">
+          <input type="checkbox" checked={learn} onChange={(e) => setLearn((e.target as HTMLInputElement).checked)} /> Learn
+        </label>
+        <button onClick={() => { setLearn(true); setTour(true); }} title="Guided tour of the tool">Tour</button>
         <label class="autorun" title="Recalculate automatically shortly after each change">
           <input type="checkbox" checked={auto} onChange={(e) => setAuto((e.target as HTMLInputElement).checked)} /> Auto
         </label>
@@ -137,6 +144,7 @@ export function App() {
             {(['plan', 'deflection', 'loadpath', 'section', 'member', 'report'] as Tab[]).map((t) => (
               <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)} data-learn={`tab.${t}`}>
                 {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', report: 'Calculation report' }[t]}
+                <Info id={`tab.${t}`} />
               </button>
             ))}
             {(tab === 'section' || tab === 'member') && r.members.length > 1 && (
@@ -186,7 +194,9 @@ export function App() {
           </div>
         </div>
         <div class="card status">
-          <div class={`banner ${bannerClass}${stale ? ' stale' : ''}`}>{r.verdict}</div>
+          <div class={`banner ${bannerClass}${stale ? ' stale' : ''}`} data-learn="verdict">
+            {r.verdict} <Info id="verdict" />
+          </div>
           {r.governing && (
             <div class="kv">
               <span class="muted">Governing</span>
@@ -213,24 +223,27 @@ export function App() {
             </div>
           )}
           {r.audits.length > 0 && (
-            <div class="kv">
-              <span class="muted">Audits</span>
+            <div class="kv" data-learn="audits">
+              <span class="muted">Audits <Info id="audits" /></span>
               <span>{r.audits.every((a) => a.pass) ? `✔ ${r.audits.length}/${r.audits.length} pass` : `✘ ${r.audits.filter((a) => !a.pass).length} failed: calculation invalid`}</span>
             </div>
           )}
           {r.warnings.length > 0 && (
-            <div class="kv">
+            <div class="kv" data-learn="warnings">
               <span class="muted">Warnings</span>
               <ul class="list">
                 {r.warnings.map((w, i) => (
-                  <li key={i}><b>{w.kind === 'applicability' ? '⚠' : 'ℹ'} {w.id}</b> {w.target}: {w.message}</li>
+                  <li key={i}>
+                    <b>{w.kind === 'applicability' ? '⚠' : 'ℹ'} {w.id}</b> <Info id={w.id} /> {w.target}: {w.message}
+                    <Explain id={w.id} />
+                  </li>
                 ))}
               </ul>
             </div>
           )}
           {valid && (
             <div class="kv">
-              <span class="muted">Mass</span>
+              <span class="muted">Mass <Info id="mass" /></span>
               <span>{fmt(r.mass.total_kg, 3)} kg ({fmt(r.mass.perArea_kg_m2, 3)} kg/m²)</span>
               <span class="muted">
                 plate {fmt(r.mass.plate_kg, 3)} kg · {r.layout?.names.stiffener.many} {fmt(r.mass.stiffeners_kg, 3)} kg
@@ -242,7 +255,7 @@ export function App() {
           )}
           {r.sensitivity?.governing && (
             <div class="kv">
-              <span class="muted">Sensitivity: b_e = s/2</span>
+              <span class="muted">Sensitivity: b_e = s/2 <Info id="sensitivity" /></span>
               <span>{r.sensitivity.governing.title} on {r.sensitivity.governing.target}: U = {fmt(r.sensitivity.governing.U, 3)}</span>
             </div>
           )}
@@ -256,7 +269,8 @@ export function App() {
         Runs entirely in this browser; nothing is sent anywhere. Project files are saved to and opened from your own computer. Calculation basis and
         verification: docs/proposal in the repository.
       </div>
-    </>
+      {tour && <Tour onClose={() => setTour(false)} setTab={(t) => setTab(t as Tab)} />}
+    </LearnProvider>
   );
 }
 
@@ -276,7 +290,7 @@ function LoadPath({ r }: { r: CalcResult }) {
       </div>
       {r.comparison && (
         <div class="kv">
-          <b>Method A (series, rigid supports) vs Method B (coupled)</b>
+          <b>Method A (series, rigid supports) vs Method B (coupled) <Info id="methodAB" /></b>
           <span>
             Method A order ({r.comparison.orderBasis === 'stiffness' ? 'by stiffness' : 'by member type'}): {r.comparison.levels.join(' → ')} → boundary
           </span>

@@ -7,6 +7,7 @@ import type { ProjectInputs, SectionInput } from '../engine/types';
 import type { InputError } from '../engine/validate';
 import { familyWords, transversePositions, stiffenerPositions } from '../engine/geometry';
 import { InputSection, type Section } from './InputsPanel';
+import { Info } from './learn/Learn';
 
 type Update = (fn: (d: ProjectInputs) => void) => void;
 type Group = 'geometry' | 'loads' | 'criteria';
@@ -77,7 +78,9 @@ export function InputRail({ inp, update, errors }: { inp: ProjectInputs; update:
     return (
       <div class={`railcard${n ? ' bad' : ''}`} data-learn={`rail.${g}`}>
         <div class="railhead">
-          <b>{title}</b>
+          <b>
+            {title} <Info id={`rail.${g}`} />
+          </b>
           {n > 0 && <span class="errbadge" title="Input errors">{n}</span>}
           <button
             class="small-btn"

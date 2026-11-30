@@ -120,3 +120,20 @@ table.ledger th, table.ledger td { border-bottom: 1px solid var(--line); padding
 table.ledger td.num { text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .okbox { border: 1px solid var(--pass); background: #eef8f0; color: #134e27; padding: .4rem .7rem; border-radius: 4px; font-size: .85rem; }
 .okbox p, .errbox p { margin: .2rem 0; }
+/* Learning mode */
+.info { display: inline-flex; align-items: center; justify-content: center; width: 1.05em; height: 1.05em; border-radius: 50%; background: var(--accent); color: #fff; font: italic 700 .72rem Georgia, serif; cursor: help; vertical-align: middle; margin-left: .15rem; flex: none; }
+.banner .info { font-size: .8rem; }
+.learn-pop { position: fixed; z-index: 1000; background: #fff; color: var(--ink); border: 1px solid var(--accent); border-radius: 8px; box-shadow: 0 8px 30px #0003; padding: .6rem .75rem; font-size: .82rem; line-height: 1.4; }
+.learn-pop p, .tour-bubble p { margin: .35rem 0; }
+.learn-what { color: var(--muted); }
+.learn-read { font-size: .75rem; color: var(--muted); border-top: 1px solid var(--line); padding-top: .3rem; }
+details.explain summary { font-size: .72rem; color: var(--accent); cursor: pointer; }
+details.explain p { font-size: .76rem; margin: .2rem 0; color: var(--ink); }
+.tour { position: fixed; inset: 0; z-index: 2000; }
+.tour-dim { position: fixed; inset: 0; background: rgba(15, 20, 30, .55); }
+.tour-spot { position: fixed; border-radius: 6px; box-shadow: 0 0 0 9999px rgba(15, 20, 30, .55); outline: 2px solid #fff; transition: all .2s ease; pointer-events: none; }
+.tour-bubble { position: fixed; background: #fff; border-radius: 8px; padding: .75rem .9rem; box-shadow: 0 10px 40px #0005; font-size: .84rem; line-height: 1.4; }
+.tour-count { font-size: .72rem; color: var(--muted); margin-bottom: .2rem; }
+.tour-btns { display: flex; gap: .4rem; margin-top: .5rem; align-items: center; }
+.small-btn.primary { background: var(--accent); color: #fff; border-color: var(--accent); }
+.small-btn:disabled { opacity: .5; cursor: default; }
