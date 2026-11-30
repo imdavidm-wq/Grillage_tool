@@ -23,3 +23,6 @@ references/core_mechanics/*.pdf
 references/ship_structures/*.pdf
 references/ship_structures/excerpts/
 references/_index/*.txt
+
+# Validation references (theses, papers): kept local only, like the other reference PDFs
+references/validation/*.pdf

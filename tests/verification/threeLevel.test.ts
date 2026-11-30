@@ -108,6 +108,8 @@ describe('V-H3 three-level series path on a rectangle: hand check of Method A (c
 describe('Plating spans to the stiffeners: transverses only share load (class Q/S)', () => {
   const withT = rect3();
   withT.plateSpansTo = 'stiffeners';
+  // The fixed order by member type is what this case tests (transverses outside Method A).
+  withT.loadPathOrder = 'declared';
   withT.stiffeners.spacing_mm = 500;
   // Transverses also bound the girder's attached plating (its breadth falls from 1000 to 333 mm),
   // which changes the girder itself; a fixed girder b_e isolates the load-sharing effect.
@@ -194,11 +196,13 @@ describe('V-R3 schema v4: migration from v3 and round trip', () => {
     const i3 = v3.inputs as Record<string, unknown>;
     delete i3.transverses;
     delete i3.plateSpansTo;
+    delete i3.loadPathOrder;
     const r = parseProject(JSON.stringify(v3));
     expect(r.ok).toBe(true);
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(3);
-    expect(r.inputs).toEqual(inp);
+    // v3 → v4 → v5: the plating spans to the stiffeners and the fixed (declared) order is kept.
+    expect(r.inputs).toEqual({ ...inp, plateSpansTo: 'stiffeners', loadPathOrder: 'declared' });
   });
   it('three-level project round-trips', () => {
     const inp = exampleMajorBulkheadThreeLevel();

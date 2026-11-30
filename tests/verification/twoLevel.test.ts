@@ -14,6 +14,8 @@ const clone = (x: ProjectInputs): ProjectInputs => JSON.parse(JSON.stringify(x))
 function b12(connection: 'continuous' | 'hinged'): ProjectInputs {
   const e = exampleWithGirder();
   e.girders!.stiffenerConnection = connection;
+  // Seed case B12 defines the series model with the girder supporting the stiffeners.
+  e.loadPathOrder = 'declared';
   return e;
 }
 

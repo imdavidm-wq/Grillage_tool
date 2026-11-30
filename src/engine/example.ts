@@ -20,7 +20,8 @@ export function exampleInputs(): ProjectInputs {
     girders: null,
     girderLoads: [],
     transverses: null,
-    plateSpansTo: 'stiffeners',
+    plateSpansTo: 'auto',
+    loadPathOrder: 'stiffness',
     plateLoads: [],
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
@@ -70,7 +71,8 @@ export function exampleMajorBulkhead(): ProjectInputs {
     },
     girderLoads: [],
     transverses: null,
-    plateSpansTo: 'stiffeners',
+    plateSpansTo: 'auto',
+    loadPathOrder: 'stiffness',
     plateLoads: [],
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
@@ -91,6 +93,5 @@ export function exampleMajorBulkheadThreeLevel(): ProjectInputs {
     effectiveBreadth: { method: 'faulkner' },
     connection: 'continuous',
   };
-  e.plateSpansTo = 'transverses';
   return e;
 }

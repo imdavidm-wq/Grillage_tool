@@ -20,9 +20,15 @@ older, superseded draft, kept for context only.
   schema v3 with v2 migration; `src/engine/geometry.ts`) plus **transverse
   stiffeners** as a third family on either boundary (D-D; P-21/P-22; schema v4;
   generic multi-level path `multiLevel` in `run.ts`) and **auto-run** (D-E)
-  implemented; all awaiting the engineering lead's review. Next: Stage 4
+  implemented; all awaiting the engineering lead's review. **Feedback round 1**
+  (plan approved 2026-11-30): step 1 done (schema v5: Method A order by stiffness
+  P-24, plateSpansTo auto P-23, sliver-bay input error P-25; regression and
+  Parsanejad SG-1 validation suite in `tests/validation/`, run by `npm test`);
+  steps 2-5 (input dialogs and orientation labels, deflection/load-path/b_e
+  visuals, Word export, learning mode) pending; 3D export, CSV batch and
+  axial/buckling are in `docs/ideas_backlog.md`. Then Stage 4
   (same-level crossing primaries, η comparison; deck preset).
-  `npm test` (verification), `npm run build` (single file `dist/index.html`).
+  `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).
   Repository: https://github.com/imdavidm-wq/Grillage_tool (public hosting
   rules apply). Reference PDFs, page excerpts and `references/_index/*.txt` are
   local only and git-ignored (decided 2026-11-26); never add them back. Node v26.13.1 LTS is in

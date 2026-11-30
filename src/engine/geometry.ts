@@ -117,6 +117,29 @@ export function stiffenerPositions(inp: ProjectInputs): number[] {
   return xs;
 }
 
+/** Largest pitch of the transverse stiffeners actually placed (bays are divided equally), or null. */
+export function transversePitch(inp: ProjectInputs): number | null {
+  const t = inp.transverses;
+  if (!t) return null;
+  const ys = transversePositions(inp);
+  if (!ys.length) return null;
+  const bd = inp.boundary;
+  const lo = bd.shape === 'rectangle' ? 0 : -bd.radius_mm;
+  const hi = bd.shape === 'rectangle' ? bd.span_mm : bd.radius_mm;
+  const lines = [lo, ...ys, ...(inp.girders ? inp.girders.positions_mm : []), hi].sort((a, b) => a - b);
+  return Math.max(...lines.slice(1).map((y, i) => y - lines[i]!));
+}
+
+/** Family the plating spans to (P-05). 'auto' (P-23, engineering idealisation): the closer-spaced
+ *  family, i.e. the short side of the plate bay, which carries most of a long panel's load; a tie
+ *  goes to the stiffeners. */
+export function resolvePlateSpansTo(inp: ProjectInputs): 'stiffeners' | 'transverses' {
+  if (!inp.transverses) return 'stiffeners';
+  if (inp.plateSpansTo !== 'auto') return inp.plateSpansTo;
+  const tp = transversePitch(inp);
+  return tp !== null && tp < inp.stiffeners.spacing_mm ? 'transverses' : 'stiffeners';
+}
+
 /** Transverse y-positions: each bay between girders (or a girder and the boundary) is divided
  *  into equal parts no longer than the transverse spacing. */
 export function transversePositions(inp: ProjectInputs): number[] {
@@ -152,7 +175,7 @@ export function buildLayout(inp: ProjectInputs): Layout {
   const yMin = circle ? -R! : 0;
   const yMax = circle ? R! : bd.span_mm;
   const area = circle ? Math.PI * R! * R! : bd.width_mm * bd.span_mm;
-  const pressureDir: 'v' | 'h' = inp.transverses && inp.plateSpansTo === 'transverses' ? 'h' : 'v';
+  const pressureDir: 'v' | 'h' = resolvePlateSpansTo(inp) === 'transverses' ? 'h' : 'v';
   const gys = inp.girders ? [...inp.girders.positions_mm].sort((a, b) => a - b) : [];
   const tys = transversePositions(inp);
 

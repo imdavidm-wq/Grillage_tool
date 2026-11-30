@@ -7,7 +7,7 @@ import { validateInputs } from './validate';
 import { ENGINE_VERSION } from './run';
 
 export const PROJECT_FORMAT = 'grillage-tool-project';
-export const SCHEMA_VERSION = 4;
+export const SCHEMA_VERSION = 5;
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
@@ -55,6 +55,12 @@ const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
   3: (inputs) => {
     if (typeof inputs !== 'object' || inputs === null) return inputs;
     return { ...(inputs as Record<string, unknown>), transverses: null, plateSpansTo: 'stiffeners' };
+  },
+  // v4 → v5: Method A load-path order introduced (P-24). A v4 project used the fixed order by
+  // member type, so it keeps it ('declared') and its plateSpansTo: results are unchanged.
+  4: (inputs) => {
+    if (typeof inputs !== 'object' || inputs === null) return inputs;
+    return { ...(inputs as Record<string, unknown>), loadPathOrder: 'declared' };
   },
 };
 

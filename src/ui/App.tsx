@@ -246,7 +246,13 @@ function LoadPath({ r }: { r: CalcResult }) {
       </div>
       {r.comparison && (
         <div class="kv">
-          <b>Method A (series, rigid girders) vs Method B (coupled)</b>
+          <b>Method A (series, rigid supports) vs Method B (coupled)</b>
+          <span>
+            Method A order ({r.comparison.orderBasis === 'stiffness' ? 'by stiffness' : 'by member type'}): {r.comparison.levels.join(' → ')} → boundary
+          </span>
+          <span class="muted">
+            Stiffness k = c·EI/L³: {r.comparison.ranking.map((k) => `${k.family} ${fmt(k.k_N_per_mm, 3)} N/mm`).join(' < ')}
+          </span>
           {r.comparison.girderLoads.map((g) => (
             <span key={g.girder}>
               {g.girder} load from stiffeners: A {fmt(g.A / 1000, 4)} kN · B {fmt(g.B / 1000, 4)} kN{g.A !== 0 ? ` (${fmt(g.B / g.A, 3)}×)` : ""}

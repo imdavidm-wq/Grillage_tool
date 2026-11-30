@@ -248,6 +248,24 @@ export function InputsPanel({ inp, update, errors }: { inp: ProjectInputs; updat
       </details>
       <GirdersPanel inp={inp} update={update} errors={errors} lay={lay} />
       <TransversesPanel inp={inp} update={update} errors={errors} lay={lay} />
+      {(inp.girders || inp.transverses) && (
+        <details open>
+          <summary>5d Load path (Method A)</summary>
+          <div class="body">
+            <Sel
+              label="Method A order"
+              value={inp.loadPathOrder}
+              options={[['stiffness', 'By stiffness (P-24)'], ['declared', 'By member type (fixed)']]}
+              onChange={(v) => update((d) => void (d.loadPathOrder = v))}
+            />
+            <div class="hint">
+              {inp.loadPathOrder === 'stiffness'
+                ? 'Where families cross, the softer one (lower k = c·EI/L³) is carried by the stiffer one. Method B, which sets the verdict, couples all members and needs no order.'
+                : 'Fixed order: transverses → stiffeners → girders, whatever their sizes. Kept for older projects; a warning (EQ-W18) appears if it disagrees with the stiffness ranking.'}
+            </div>
+          </div>
+        </details>
+      )}
       <details open>
         <summary>6 Acceptance criteria (user-defined)</summary>
         <div class="body">
@@ -424,6 +442,7 @@ function SectionFields({ sec, prefix, errors, set }: { sec: SectionInput; prefix
 function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update: Update; errors: InputError[]; lay: Layout | null }) {
   const t = inp.transverses;
   const closer = t ? (t.spacing_mm < inp.stiffeners.spacing_mm ? 'transverses' : 'stiffeners') : 'stiffeners';
+  const spansTo = lay ? (lay.pressureDir === 'h' ? 'transverses' : 'stiffeners') : closer;
   return (
     <details open={!!t}>
       <summary>5c Transverse stiffeners (optional)</summary>
@@ -439,10 +458,10 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
                 if ((e.target as HTMLInputElement).checked) {
                   const sp = d.boundary.shape === 'circle' ? 600 : Math.max(100, Math.round(d.boundary.span_mm / 4 / 50) * 50);
                   d.transverses = { spacing_mm: sp, endCondition: 'SS', section: { type: 'T', hw_mm: 120, tw_mm: 8, bf_mm: 60, tf_mm: 10 }, effectiveBreadth: { method: 'faulkner' }, connection: 'continuous' };
-                  d.plateSpansTo = sp < d.stiffeners.spacing_mm ? 'transverses' : 'stiffeners';
+                  if (d.plateSpansTo !== 'auto') d.plateSpansTo = sp < d.stiffeners.spacing_mm ? 'transverses' : 'stiffeners';
                 } else {
                   d.transverses = null;
-                  d.plateSpansTo = 'stiffeners';
+                  if (d.plateSpansTo === 'transverses') d.plateSpansTo = 'auto';
                 }
               })
             }
@@ -458,14 +477,15 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
             <Sel
               label="Plating spans to"
               value={inp.plateSpansTo}
-              options={[['transverses', 'Transverse stiffeners'], ['stiffeners', 'Stiffeners (transverses share load)']]}
+              options={[['auto', 'Automatic: closer-spaced family (P-23)'], ['transverses', 'Transverse stiffeners'], ['stiffeners', 'Stiffeners']]}
               onChange={(v) => update((d) => void (d.plateSpansTo = v))}
             />
             <div class="hint">
-              {inp.plateSpansTo === 'transverses'
+              {inp.plateSpansTo === 'auto' ? `Now: the ${spansTo}. ` : ''}
+              {spansTo === 'transverses'
                 ? 'Load path: plating → transverses → stiffeners → girders → boundary (three levels in series for Method A).'
-                : 'Transverses carry no pressure directly; they share load with the stiffeners in the coupled model (Method B) only.'}
-              {inp.plateSpansTo !== closer ? ` Note: the ${closer} are the closer-spaced family, which the plating normally spans to (P-05).` : ''}
+                : 'Transverses carry no pressure directly; they carry the stiffeners where they are stiffer.'}
+              {inp.plateSpansTo !== 'auto' && inp.plateSpansTo !== closer ? ` Note: the ${closer} are the closer-spaced family, which the plating normally spans to (P-05).` : ''}
             </div>
             <Sel label="End condition" value={t.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.transverses!.endCondition = v))} />
             <Sel

@@ -82,6 +82,21 @@ export function validateInputs(inp: ProjectInputs): InputError[] {
       e.push({ field: 'stiffeners.spacing_mm', message: 'half the spacing must be less than the radius (at least one stiffener)' });
       geomOk = false;
     }
+    // Sliver edge bay (P-25): a spacing that almost divides the width leaves a very narrow plate bay
+    // at the far edge (e.g. 3048 / 609.16 → five stiffeners and a 2.2 mm bay). Blocking, not snapped.
+    // Rectangle only: near a circular boundary a short outer chord is expected and is covered by EQ-W6.
+    if (geomOk && bd.shape === 'rectangle') {
+      const xs = stiffenerPositions(inp);
+      const gap = bd.width_mm - Math.max(...xs);
+      if (gap < SLIVER_FRACTION * st.spacing_mm) {
+        const hint = ` Equal bays need a spacing of ${round(bd.width_mm / Math.max(1, Math.round(bd.width_mm / st.spacing_mm)))} mm.`;
+        e.push({
+          field: 'stiffeners.spacing_mm',
+          message: `leaves an edge bay of only ${round(gap)} mm (${((gap / st.spacing_mm) * 100).toFixed(1)}% of the spacing) between the outer stiffener and the boundary.${hint} Check the spacing.`,
+        });
+        geomOk = false;
+      }
+    }
   } else geomOk = false;
   if (st.endCondition !== 'SS' && st.endCondition !== 'FF')
     e.push({ field: 'stiffeners.endCondition', message: 'must be SS or FF' });
@@ -148,10 +163,13 @@ export function validateInputs(inp: ProjectInputs): InputError[] {
       geomOk = false;
     }
   }
-  if (inp.plateSpansTo !== 'stiffeners' && inp.plateSpansTo !== 'transverses')
-    e.push({ field: 'plateSpansTo', message: 'must be stiffeners or transverses' });
+  if (inp.plateSpansTo !== 'stiffeners' && inp.plateSpansTo !== 'transverses' && inp.plateSpansTo !== 'auto')
+    e.push({ field: 'plateSpansTo', message: 'must be stiffeners, transverses or auto' });
   else if (inp.plateSpansTo === 'transverses' && !tr)
     e.push({ field: 'plateSpansTo', message: 'the plating can only span to transverse stiffeners if there are some' });
+
+  if (inp.loadPathOrder !== 'stiffness' && inp.loadPathOrder !== 'declared')
+    e.push({ field: 'loadPathOrder', message: 'must be stiffness or declared' });
 
   // ---- Layout, then loads against member spans ----
   let layout: Layout | null = null;
@@ -241,5 +259,8 @@ export function validateInputs(inp: ProjectInputs): InputError[] {
   if (c.plateDeflectionRatio !== null) num('criteria.plateDeflectionRatio', c.plateDeflectionRatio, { gt: 0 });
   return e;
 }
+
+/** Edge bays narrower than this fraction of the stiffener spacing are rejected (P-25). */
+export const SLIVER_FRACTION = 0.1;
 
 const round = (x: number) => Math.round(x * 10) / 10;

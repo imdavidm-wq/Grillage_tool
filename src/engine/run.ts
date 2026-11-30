@@ -24,8 +24,9 @@ import { effectiveBreadth, type EffectiveBreadthResult } from './effectiveBreadt
 import { platePanel, type PlateResult } from './plate';
 import { solveGrid, scanRoots, GridError, type GridMember, type GridMemberResult, type GridNode } from './beamGrid';
 import { buildLayout, stripF, GeometryError, planPoint, type Family, type Layout, type MemberLine } from './geometry';
+import { rankFamilies, type FamilyRank } from './hierarchy';
 
-export const ENGINE_VERSION = '0.3.0';
+export const ENGINE_VERSION = '0.4.0';
 
 export type Status = 'INPUT ERROR' | 'CALCULATION INVALID' | 'PASS' | 'FAIL';
 
@@ -144,9 +145,25 @@ export interface CalcResult {
     stiffenerEndsA_N: number;
     /** Families carried by Method A, in load-path order. */
     levels: Family[];
+    /** How the Method A order was chosen (P-24) and the stiffness ranking behind it. */
+    orderBasis: 'stiffness' | 'declared';
+    ranking: FamilyRank[];
   } | null;
-  ledger: { label: string; value_N: number }[];
+  /** Method B grid: plan position and deflection (mm, + in the pressure direction) of every node. */
+  grid: { nodes: { x: number; y: number; fixed: boolean }[]; w: number[] } | null;
+  ledger: LedgerEntry[];
   groups: StepGroup[];
+}
+
+/** One line of the load path ledger. Transfers are stated in the direction the load actually
+ *  flows (value ≥ 0 unless a family both gives and takes load across the whole panel). */
+export interface LedgerEntry {
+  label: string;
+  value_N: number;
+  kind: 'applied' | 'direct' | 'transfer' | 'boundary' | 'edge';
+  /** Family the load leaves (transfer, boundary) or arrives at (direct). */
+  from?: Family;
+  to?: Family;
 }
 
 export interface RunOptions {
@@ -182,6 +199,7 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
     mass: { plate_kg: NaN, stiffeners_kg: NaN, transverses_kg: NaN, girders_kg: NaN, total_kg: NaN, perArea_kg_m2: NaN },
     sensitivity: null,
     comparison: null,
+    grid: null,
     ledger: [],
     groups: [],
   };
@@ -448,6 +466,7 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
     mass,
     sensitivity: auditsOk ? part.sensitivity : null,
     comparison: part.comparison,
+    grid: part.grid,
     ledger: part.ledger,
     groups: rb.groups,
   };
@@ -478,6 +497,7 @@ interface Part {
   warnings: Warning[];
   sensitivity: CalcResult['sensitivity'];
   comparison: CalcResult['comparison'];
+  grid: CalcResult['grid'];
   ledger: CalcResult['ledger'];
 }
 
@@ -781,12 +801,13 @@ function oneLevel(ctx: Ctx): Part {
     warnings,
     sensitivity: { title: 'Member checks repeated with b_e = s/2 (Clarkson, Faulkner PDF p. 14)', governing: gov },
     comparison: null,
+    grid: null,
     ledger: [
-      { label: words.applied, value_N: applied },
-      { label: 'Carried by stiffeners', value_N: toStiff },
-      { label: words.stiffEndA, value_N: ends },
-      { label: words.stiffEndB, value_N: toStiff - ends },
-      { label: words.edge, value_N: ctx.edgeLoad },
+      { label: words.applied, value_N: applied, kind: 'applied' },
+      { label: 'Carried by stiffeners', value_N: toStiff, kind: 'direct', to: 'stiffener' },
+      { label: words.stiffEndA, value_N: ends, kind: 'boundary', from: 'stiffener' },
+      { label: words.stiffEndB, value_N: toStiff - ends, kind: 'boundary', from: 'stiffener' },
+      { label: words.edge, value_N: ctx.edgeLoad, kind: 'edge' },
     ],
   };
 }
@@ -889,7 +910,14 @@ function multiLevel(ctx: Ctx): Part {
   const members: MemberResult[] = [];
 
   // ---- Hierarchy (Method A) -----------------------------------------------------------------
-  const order: Family[] = (hDir ? (['transverse', 'stiffener', 'girder'] as Family[]) : (['stiffener', 'girder'] as Family[])).filter((f) => M.some((m) => m.family === f));
+  // P-24: by stiffness (default) or the fixed order by member type ('declared', pre-v5 files).
+  const declared: Family[] = (hDir ? (['transverse', 'stiffener', 'girder'] as Family[]) : (['stiffener', 'girder'] as Family[])).filter((f) => M.some((m) => m.family === f));
+  const ranked = rankFamilies(layout, (f) => {
+    const fi = familyInput(inputs, f);
+    return { section: fi.section, end: fi.end, eb: fi.eb };
+  }, plate.t_mm, mat.rho_kg_m3, E, { hinged, intercostal });
+  const byStiffness = inputs.loadPathOrder === 'stiffness';
+  const order: Family[] = byStiffness ? ranked.order : declared;
   const rank = (f: Family) => order.indexOf(f);
   const inA = (m: MemberLine) => rank(m.family) >= 0;
   /** Members that support m in the series model: crossing members of a higher level. */
@@ -1041,12 +1069,35 @@ function multiLevel(ctx: Ctx): Part {
       target: 'Supporting members',
       message: `Supporting members deflect up to ${flex.toFixed(2)} × the supported members' own span deflection, so the rigid-support series model (Method A) is not representative; the verdict uses the coupled model (Method B).`,
     });
-  if (!hDir && layout.transverses.length)
+  if (!byStiffness && !hDir && layout.transverses.length)
     warnings.push({
       id: 'EQ-W17',
       kind: 'informational',
       target: 'Transverse stiffeners',
       message: 'The plating spans to the stiffeners, so the transverse stiffeners carry no pressure directly: they only share load through the coupled model (Method B). Method A ignores them (one-way independent check).',
+    });
+
+  if (!byStiffness) {
+    // EQ-W18: the declared order puts a stiffer family under a softer one, or leaves out a family
+    // that is stiffer than one it includes (that family would really carry the softer one).
+    const sub = ranked.order.filter((f) => declared.includes(f));
+    const stifferOmitted = ranked.order.filter((f) => !declared.includes(f) && ranked.order.indexOf(f) > ranked.order.indexOf(declared[0]!));
+    if (sub.join('>') !== declared.join('>') || stifferOmitted.length)
+      warnings.push({
+        id: 'EQ-W18',
+        kind: 'informational',
+        target: 'Load path (Method A)',
+        message: `The declared Method A order (${declared.map((f) => PLURAL[f]).join(' → ')}) differs from the stiffness ranking (${ranked.order.map((f) => PLURAL[f]).join(' → ')})${
+          stifferOmitted.length ? `; the ${stifferOmitted.map((f) => PLURAL[f]).join(', ')} are stiffer but are left out of Method A` : ''
+        }. A softer family is being treated as carrying a stiffer one, so Method A utilisations can be badly wrong. Method B (the verdict) is not affected; choose "load path by stiffness".`,
+      });
+  }
+  if (byStiffness && ranked.constrained)
+    warnings.push({
+      id: 'EQ-W18',
+      kind: 'informational',
+      target: 'Load path (Method A)',
+      message: `Hinged/intercostal connections fix part of the Method A order (a member cut at a crossing must be supported there), so it departs from the pure stiffness ranking: ${ranked.order.map((f) => PLURAL[f]).join(' → ')}.`,
     });
 
   // ---- Audits (Method B) -------------------------------------------------------------------
@@ -1170,8 +1221,11 @@ function multiLevel(ctx: Ctx): Part {
       res.section,
       E,
     );
-    const ga = rb.group(`g${gl.k}A`, `Girder ${gl.k}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}stiffener reactions as point loads, Roark closed form (hand-checkable)`);
-    ga.steps.push(...beamSteps(A[gl.id]!.closed!, `g${gl.k}.A`));
+    const aG = A[gl.id];
+    if (aG?.closed) {
+      const ga = rb.group(`g${gl.k}A`, `Girder ${gl.k}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}reactions of the members it supports as point loads, Roark closed form (hand-checkable)`);
+      ga.steps.push(...beamSteps(aG.closed, `g${gl.k}.A`));
+    }
     gg.steps.push(...stressSteps(`g${gl.k}`, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
   }
   const nInter = M.filter((m) => m.dir === 'v').reduce((a, m) => a + m.crossings.length, 0);
@@ -1203,17 +1257,19 @@ function multiLevel(ctx: Ctx): Part {
   }
 
   // ---- Ledger (Method B) ------------------------------------------------------------------------
-  const ledger: CalcResult['ledger'] = [{ label: words.applied, value_N: applied }];
-  for (const f of fams) ledger.push({ label: `Applied directly to the ${PLURAL[f]} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load });
+  const ledger: CalcResult['ledger'] = [{ label: words.applied, value_N: applied, kind: 'applied' }];
+  for (const f of fams) ledger.push({ label: `Applied directly to the ${PLURAL[f]} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load, kind: 'direct', to: f });
+  // Net transfer between each pair of crossing families, stated in the direction it flows (Method B).
   const pairs: [Family, Family][] = [['transverse', 'stiffener'], ['stiffener', 'girder']];
-  for (const [a, b] of pairs) {
-    const ms = M.filter((m) => m.family === a);
-    if (!ms.length || !M.some((m) => m.family === b)) continue;
-    const v = ms.reduce((s, m) => s + m.crossings.filter((c) => M[c]!.family === b).reduce((t, c) => t + transferB(m, M[c]!), 0), 0);
-    ledger.push({ label: `${PLURAL[a][0]!.toUpperCase()}${PLURAL[a].slice(1)} → ${PLURAL[b]}${hDir || a === 'stiffener' ? '' : ' (net; load sharing)'}`, value_N: v });
+  for (const [a0, b0] of pairs) {
+    const ms = M.filter((m) => m.family === a0);
+    if (!ms.length || !M.some((m) => m.family === b0)) continue;
+    const v0 = ms.reduce((s, m) => s + m.crossings.filter((c) => M[c]!.family === b0).reduce((t, c) => t + transferB(m, M[c]!), 0), 0);
+    const [a, b, v] = v0 < 0 ? [b0, a0, -v0] : [a0, b0, v0];
+    ledger.push({ label: `${PLURAL[a][0]!.toUpperCase()}${PLURAL[a].slice(1)} → ${PLURAL[b]} (net)`, value_N: v, kind: 'transfer', from: a, to: b });
   }
-  for (const f of fams) ledger.push({ label: words.ends(f), value_N: famTotals.get(f)!.toBoundary });
-  ledger.push({ label: words.edge, value_N: ctx.edgeLoad });
+  for (const f of fams) ledger.push({ label: words.ends(f), value_N: famTotals.get(f)!.toBoundary, kind: 'boundary', from: f });
+  ledger.push({ label: words.edge, value_N: ctx.edgeLoad, kind: 'edge' });
 
   return {
     members,
@@ -1225,10 +1281,13 @@ function multiLevel(ctx: Ctx): Part {
       rows: rowsCmp,
       girderLoads: girderLoadCmp,
       supportFlexibility: flex,
-      girderA: layout.girders.map((g) => ({ name: g.name, RA: A[g.id]!.ends[0], RB: A[g.id]!.ends[1], Mmax: A[g.id]!.resp.Mmax.value })),
+      girderA: layout.girders.filter((g) => A[g.id]).map((g) => ({ name: g.name, RA: A[g.id]!.ends[0], RB: A[g.id]!.ends[1], Mmax: A[g.id]!.resp.Mmax.value })),
       stiffenerEndsA_N: aEnds('stiffener'),
       levels: order,
+      orderBasis: byStiffness ? 'stiffness' : 'declared',
+      ranking: ranked.ranking,
     },
+    grid: { nodes: nodes.map((n) => ({ x: n.x, y: n.y, fixed: !!n.wFixed })), w: [...Bsol.w] },
     ledger,
   };
 }

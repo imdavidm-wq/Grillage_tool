@@ -296,6 +296,20 @@ member without hinges in closed form with its solved intersection forces; AUD-02
 as both members ending at the boundary there, rather than refused, because transverse positions are
 generated and cannot be nudged by the user.
 
+**Load path by stiffness (added 2026-11-30 at the engineering lead's request, schema v5).** Method A
+no longer assumes a hierarchy by member type. The type-fixed order is kept as "declared" so that
+pre-v5 projects reproduce their results.
+
+| ID | Idealisation | Cat. | Notes |
+|---|---|---|---|
+| P-23 | plateSpansTo = auto: the plating spans to the closer-spaced family (the short side of the plate bay, which carries most of the load of a long panel); a tie goes to the stiffeners. Transverse pitch = the largest actual bay after equal division | IDL | Default for new projects |
+| P-24 | Method A order by stiffness: where families cross, the softer is supported by the stiffer, each level on rigid supports (P-07). Family stiffness EQ-27. A stiffener hinged at the girders, or an intercostal transverse, must be supported at that crossing, which can override the ranking (closest order to it that satisfies the connections) | IDL | Default; EQ-W18 (informational) when the order departs from the ranking, or the declared order disagrees with it |
+| P-25 | A stiffener spacing that leaves an edge bay below 10% of the spacing (rectangle) is an input error, with the equal-bay spacing suggested. Not snapped silently (standing rule 6) | USR (threshold) | Found by V-SG1 (R-006). Circle: short outer chords are covered by EQ-W6 |
+
+| ID | Equation | Cat. | Source | Notes |
+|---|---|---|---|---|
+| EQ-27 | Family stiffness k = c·EI/L³ of the family's longest member, c = 48 (simply supported ends) or 192 (fixed ends); I with b_e from the uniform-load C_L (EQ-13) | DER from IDL | Mid-span point-load deflections PL³/48EI, PL³/192EI (Roark 7th Table 8.1 point-load cases, EQ-17) | A proxy for which family attracts the load at a crossing; Method B needs no order |
+
 **Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
 and the η comparison remain Stage 4.
 

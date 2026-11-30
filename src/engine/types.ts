@@ -1,7 +1,8 @@
-// Input model, schema version 4.
+// Input model, schema version 5.
 // v2 added girders and equipment on girders/plating; v3 replaced `panel` by `boundary` and
 // added the major-bulkhead (circular) template; v4 added transverse stiffeners and the choice
-// of which family the plating spans to. Older files are migrated in project.ts.
+// of which family the plating spans to; v5 added the Method A load-path order and plateSpansTo
+// 'auto'. Older files are migrated in project.ts.
 // Internal units: N, mm, MPa (N/mm²), kg. Conversion happens only at the input boundary (units.ts).
 
 export type EndCondition = 'SS' | 'FF';
@@ -96,8 +97,13 @@ export interface ProjectInputs {
   girderLoads: GirderLoadInput[];
   /** null = no transverse stiffeners. */
   transverses: TransverseInput | null;
-  /** Family the plating spans to (P-05; normally the closer-spaced one). 'transverses' needs transverses. */
-  plateSpansTo: 'stiffeners' | 'transverses';
+  /** Family the plating spans to (P-05; normally the closer-spaced one). 'transverses' needs
+   *  transverses; 'auto' picks the closer-spaced family (P-23, resolvePlateSpansTo in geometry.ts). */
+  plateSpansTo: 'stiffeners' | 'transverses' | 'auto';
+  /** Method A (series) hierarchy (P-24): 'stiffness' ranks the families by single-span stiffness
+   *  k = c·EI/L³, the softer supported by the stiffer; 'declared' keeps the fixed order by member
+   *  type (transverses → stiffeners → girders). Method B (the verdict) does not depend on it. */
+  loadPathOrder: 'stiffness' | 'declared';
   plateLoads: PlateLoadInput[];
   criteria: {
     /** σ_allow = fBending · σy (member, both fibres). User-defined, no default. */

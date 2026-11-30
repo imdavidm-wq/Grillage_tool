@@ -28,6 +28,7 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-22/23': 'Direct-stiffness beam grid (EQ-22, EQ-23).',
   'EQ-25': 'Statics: reactions from equilibrium; reactions of one level applied as point loads on the next.',
   'EQ-26': 'Equipment footprint on plating spread as pressure over the footprint and routed by tributary strips (idealisation).',
+  'EQ-27': 'Method A order by stiffness: family stiffness k = c·EI/L³ of its longest member, c = 48 (SS) or 192 (fixed), derived from the mid-span point-load deflections PL³/48EI and PL³/192EI (point-load cases of Roark 7th Table 8.1, EQ-17, printed p. 190); the softer family is supported by the stiffer (P-24, idealisation).',
   'EQ-30': 'Chord of a straight member crossing a circle, c = 2√(R² − d²) (derived, Pythagoras).',
   'EQ-31': 'Area of the circle between two parallel lines, A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² arcsin(d/R) (derived, ∫ c(d) dd).',
   'EQ-32': 'Member segments from line–line and line–circle intersections (derived geometry).',
@@ -57,7 +58,7 @@ const ASSUMPTIONS_STAGE1: [string, string][] = [
   ['P-14', 'Equipment amplification factors are user-defined and applied once.'],
   ['P-15', 'Allowables are user-defined; no design standard is claimed.'],
   ['P-06', 'Two-level runs: member torsion and plate twisting stiffness neglected in the grid.'],
-  ['P-07', 'Two-level runs, Method A only: girders are rigid supports for the stiffeners. Method B (verdict) removes this assumption.'],
+  ['P-07', 'Multi-level runs, Method A only: supporting members are rigid supports for the members they carry. Method B (verdict) removes this assumption.'],
   ['P-08', 'Two-level runs: members connect at points on the plate plane; neutral-axis offsets between stiffeners and girders ignored.'],
   ['—', 'Equipment loads act on the named stiffener, in the same direction as the pressure; local plating under equipment is not checked.'],
 ];
@@ -183,7 +184,14 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
       `<tr><th>Transverse stiffeners</th><td>${escapeHtml(`spacing ≤ ${t.spacing_mm} mm (each bay between girders/boundary divided equally); ${t.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${tsTxt}; ${t.connection === 'intercostal' ? 'intercostal (hinged at each stiffener)' : 'continuous over the stiffeners'}; effective breadth ${t.effectiveBreadth.method}`)}</td></tr>`,
     );
   }
-  h.push(`<tr><th>Plating spans to (P-05)</th><td>${inp.plateSpansTo === 'transverses' ? 'transverse stiffeners (and the parallel girders, P-21)' : 'stiffeners'}</td></tr>`);
+  const spansTo = r.layout ? (r.layout.pressureDir === 'h' ? 'transverses' : 'stiffeners') : inp.plateSpansTo;
+  h.push(
+    `<tr><th>Plating spans to (P-05)</th><td>${spansTo === 'transverses' ? 'transverse stiffeners (and the parallel girders, P-21)' : 'stiffeners'}${inp.plateSpansTo === 'auto' ? ' — chosen automatically as the closer-spaced family (P-23)' : ''}</td></tr>`,
+  );
+  if (inp.girders || inp.transverses)
+    h.push(
+      `<tr><th>Method A load path (P-24)</th><td>${inp.loadPathOrder === 'stiffness' ? 'by stiffness: each family supported by the stiffer crossing families (EQ-27)' : 'declared by member type: transverses → stiffeners → girders'}</td></tr>`,
+    );
   for (const ld of inp.girderLoads ?? []) {
     const d = ld.kind === 'point' ? `Point ${ld.P_N} N at x = ${ld.x_mm} mm × factor ${ld.factor}` : `Patch ${ld.w_N_per_mm} N/mm from ${ld.x1_mm} to ${ld.x2_mm} mm × factor ${ld.factor}`;
     h.push(`<tr><th>Equipment on girder ${ld.girder}${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(d)}</td></tr>`);
@@ -201,12 +209,21 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   // 3 Assumptions
   h.push('<h2>3 Active assumptions and idealisations</h2><table class="grid">');
   const extra: [string, string][] = [];
+  const byStiff = inp.loadPathOrder === 'stiffness';
   if (inp.transverses)
     extra.push(
-      inp.plateSpansTo === 'transverses'
+      spansTo === 'transverses'
         ? ['P-21', 'The plating spans to the transverse stiffeners. Girders are parallel to them and are plate supports too, so each girder takes the pressure on its own strip. Method A load path: plating → transverses → stiffeners → girders → boundary.']
-        : ['P-22', 'The plating spans to the stiffeners. The transverse stiffeners carry no pressure directly; they share load only through the coupled model (Method B). Method A ignores them.'],
+        : [
+            'P-22',
+            byStiff
+              ? 'The plating spans to the stiffeners. The transverse stiffeners carry no pressure directly; they carry the stiffeners where they are stiffer (Method A, P-24) and share load in the coupled model (Method B).'
+              : 'The plating spans to the stiffeners. The transverse stiffeners carry no pressure directly; they share load only through the coupled model (Method B). Method A ignores them.',
+          ],
     );
+  if (inp.transverses && inp.plateSpansTo === 'auto') extra.push(['P-23', 'Plating spans to the closer-spaced family (the short side of the plate bay); a tie goes to the stiffeners.']);
+  if ((inp.girders || inp.transverses) && byStiff)
+    extra.push(['P-24', 'Method A order by stiffness: where families cross, the softer (lower k = c·EI/L³ of its longest member) is supported by the stiffer, each level on rigid supports. Hinged or intercostal connections can fix part of the order. Method B does not use this order.']);
   for (const [id, t] of [...ASSUMPTIONS_STAGE1, ...(bd.shape === 'circle' ? ASSUMPTIONS_CIRCLE : []), ...extra]) h.push(`<tr><th>${id}</th><td>${escapeHtml(t)}</td></tr>`);
   h.push('</table><p class="small">Evidence categories: ' + Object.entries(CATEGORY_LABEL).map(([k, v]) => `<span class="cat cat-${k}">${k}</span> ${escapeHtml(v)}`).join(' · ') + '</p>');
 
@@ -257,6 +274,15 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     h.push(
       '<h3>Method A (series, rigid supports) vs Method B (coupled; verdict basis)</h3><p class="small">Method A is the hand-checkable series model; Method B removes the rigid-support assumption (P-07). Differences show how much the idealisation matters; neither is a validation of the other.</p>',
     );
+    const cmp = r.comparison;
+    h.push(
+      `<p>Method A order (${cmp.orderBasis === 'stiffness' ? 'by stiffness, P-24' : 'declared by member type'}): ${cmp.levels.map(escapeHtml).join(' → ')} → boundary.</p>`,
+    );
+    h.push('<table class="grid"><tr><th>Family (stiffness rank)</th><th>Representative member</th><th>L (mm)</th><th>b_e (mm)</th><th>I (mm⁴)</th><th>Ends</th><th>k = c·EI/L³ (N/mm)</th></tr>');
+    cmp.ranking.forEach((k, i) =>
+      h.push(`<tr><td>${i + 1}. ${escapeHtml(k.family)}</td><td>${escapeHtml(k.member)}</td><td>${fmt(k.L_mm)}</td><td>${fmt(k.be_mm)}</td><td>${fmt(k.I_mm4)}</td><td>${k.end} (c = ${k.c})</td><td>${fmt(k.k_N_per_mm)}</td></tr>`),
+    );
+    h.push('</table><p class="small">Rank 1 is the softest. EQ-27: b_e from the uniform-load C_L, longest member of each family.</p>');
     h.push('<table class="grid"><tr><th>Girder</th><th>Load from stiffeners, A (kN)</th><th>B (kN)</th><th>B / A</th></tr>');
     for (const g of r.comparison.girderLoads)
       h.push(`<tr><td>${escapeHtml(g.girder)}</td><td>${fmt(g.A / 1000, 4)}</td><td>${fmt(g.B / 1000, 4)}</td><td>${g.A !== 0 ? fmt(g.B / g.A, 3) : '—'}</td></tr>`);
@@ -298,6 +324,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   const used = new Set<string>();
   for (const g of r.groups) for (const s of g.steps) if (s.ref) s.ref.split(/[/,]/).forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
   for (const ck of r.checks) ck.ref.split('/').forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
+  if (r.comparison?.orderBasis === 'stiffness') used.add('EQ-27');
   h.push('<h2>8 Equation register extract</h2><table class="grid">');
   for (const id of [...used].sort()) if (EQ_REGISTER[id]) h.push(`<tr><th>${id}</th><td>${escapeHtml(EQ_REGISTER[id]!)}</td></tr>`);
   h.push('</table><p class="small">Full register: docs/proposal/02_calculation_basis.md.</p>');
