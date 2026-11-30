@@ -1,7 +1,7 @@
 // 2D engineering drawings as inline SVG, generated only from the calculation record (01 §13).
 import type { CalcResult, MemberResult } from '../engine/run';
 import { fmt } from '../engine/record';
-import { planPoint, type MemberLine } from '../engine/geometry';
+import { planPoint, type Family, type MemberLine } from '../engine/geometry';
 
 /** Sequential ramp for U ≤ 1 (grey → blue), red above 1. Numeric labels always accompany colour. */
 export function uColour(U: number): string {
@@ -34,8 +34,8 @@ export function PlanLegend({ r }: { r: CalcResult }) {
   const lay = r.layout;
   if (!lay) return null;
   const width = lineWidths(r);
-  const fams = (['stiffener', 'transverse', 'girder'] as const).filter((f) => lay.members.some((m) => m.family === f));
-  const col = { stiffener: '#334', transverse: '#5b6470', girder: '#1c2430' };
+  const fams = (['stiffener', 'transverse', 'girder', 'vgirder'] as const).filter((f) => lay.members.some((m) => m.family === f));
+  const col = { stiffener: '#334', transverse: '#5b6470', girder: '#1c2430', vgirder: '#1c2430' };
   return (
     <div class="legend">
       {fams.map((f) => {
@@ -83,6 +83,7 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
     transverse: { col: '#5b6470', op: 0.9 },
     stiffener: { col: '#334', op: 1 },
     girder: { col: '#1c2430', op: 0.85 },
+    vgirder: { col: '#1c2430', op: 0.85 },
   };
   const names = lay.names;
   const width = lineWidths(r);
@@ -104,7 +105,7 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
       : `M${X(-h)},${Y(inner)} A${R * sc},${R * sc} 0 0 ${i === 0 ? 0 : 1} ${X(h)},${Y(inner)} Z`;
     return <path key={`e${i}`} d={d} fill="#9a670018" stroke="#9a6700" stroke-dasharray="3 3" stroke-width="1" />;
   });
-  const draw = (fam: 'transverse' | 'stiffener' | 'girder') =>
+  const draw = (fam: Family) =>
     lay.members
       .filter((m) => m.family === fam)
       .map((m, i, arr) => {
@@ -126,9 +127,13 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
             {fam === 'transverse' && showLabel && (
               <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="10" fill="#5b6470">{tag}</text>
             )}
-            {fam === 'girder' && (
+            {(fam === 'girder' || fam === 'vgirder') && (
               <>
-                <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="12" font-weight="600">{tag}</text>
+                {m.dir === 'v' ? (
+                  <text x={X(b.x)} y={Y(b.y) - 26} text-anchor="middle" font-size="12" font-weight="600">{tag}</text>
+                ) : (
+                  <text x={X(b.x) + 10} y={Y(b.y) + 4} font-size="12" font-weight="600">{tag}</text>
+                )}
                 {sub && <text x={X(a.x) + (circle ? 6 : Bw * sc * 0.06)} y={Y(a.y) - 9} font-size="11" fill="#1c2430">{sub}</text>}
               </>
             )}
@@ -173,6 +178,7 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
       {draw('transverse')}
       {draw('stiffener')}
       {draw('girder')}
+      {draw('vgirder')}
       {inp.memberLoads.map((ld, i) => {
         const m = lay.stiffeners[ld.stiffener - 1];
         if (!m) return null;

@@ -267,6 +267,19 @@ export const LEARN: Record<string, LearnEntry> = {
     physics: 'The same plating would be counted in two members’ flanges, overstating their stiffness and strength. Reduce the value; the Cross-section tab shows the overlap.',
     read: FAULK,
   },
+  'EQ-W20': {
+    title: 'Stiffener replaced by a vertical girder (EQ-W20)',
+    what: 'A vertical girder stands on a stiffener line, so that stiffener is left out.',
+    physics:
+      'Two members on the same line would share the same plating and be counted twice. The girder takes the stiffener’s place and its strip of pressure. Stiffener numbers after it shift down by one, so check any equipment loads you put on numbered stiffeners.',
+  },
+  vgirders: {
+    title: 'Vertical girders',
+    what: 'Deep primary members parallel to the stiffeners (bulkhead web frames, deck longitudinal girders), crossing the horizontal girders.',
+    physics:
+      'Where two sets of primaries cross, neither is simply a support for the other: they share the load according to their stiffness. Method A therefore solves the crossing primaries together as one small grid on the boundary (P-26), with the lighter members sitting on them as rigid supports; Method B couples everything.',
+    read: UDOEYO,
+  },
   // ---- Audits -----------------------------------------------------------------------------
   'AUD-01': { title: 'Global equilibrium (AUD-01)', what: 'Applied load = sum of support reactions + plating that goes straight to the boundary.', physics: 'The first thing any checker does: if the loads do not balance, something is lost or counted twice.' },
   'AUD-02': { title: 'Family and node equilibrium (AUD-02)', what: 'Each family’s loads are accounted for, and the force one member gives at a crossing equals what the other takes.', physics: 'Newton’s third law at every joint.' },

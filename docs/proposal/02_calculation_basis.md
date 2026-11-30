@@ -315,6 +315,21 @@ plating available to it (half-way to its parallel neighbours), so neighbouring p
 twice. Only a user b_e on a girder or transverse can do this (Faulkner is capped, EQ-12; stiffener user
 values are validated). The cross-section tab draws b_e against the neighbours to make this visible.
 
+**Stage 4: crossing primaries (implemented 2026-11-30).** A fourth member family, vertical primary
+girders (bulkhead web frames; deck longitudinal girders), at user x positions, crossing the horizontal
+girders and the transverses. Schema v6 (`vgirders`, v5 migration adds none).
+
+| ID | Idealisation | Cat. | Notes |
+|---|---|---|---|
+| P-26 | Method A: series down to the primaries, then horizontal and vertical girders crossing at the same level are solved together as one grid (direct stiffness, EQ-22/23) on the boundary, with the loads received from the level below; lower levels sit on rigid supports (P-07). The joint level is placed at the stiffer of the two primary families in the stiffness order (P-24). Crossings between primaries are continuous (both connected); no hinge option | IDL | 01:328–332 "Series L1→L2; CrossingGrid at L3"; decided by the engineering lead 2026-11-30 |
+| — | A vertical girder on a stiffener line (within 1 mm, NUM) replaces that stiffener; stiffeners are renumbered. A vertical girder between 1 mm and 10% of the spacing from a stiffener is an input error (narrow bay, as P-25) | IDL / USR | Warning **EQ-W20** (informational) |
+| — | Plate panels: bays between all adjacent vertical members (stiffeners and vertical girders) | IDL | Generalises P-20 bay rule |
+
+Verification: replacement invariant (a vertical girder with the stiffener's section at a stiffener
+position reproduces the run without it, T0); B9 form through the full engine (point load at the
+crossing of a horizontal and a vertical girder, no pressure: Method A split ∝ I/L³, T0′); all audits
+on a major bulkhead with two vertical webs (`tests/verification/stage4.test.ts`).
+
 **Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
 and the η comparison remain Stage 4.
 

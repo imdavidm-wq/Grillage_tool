@@ -3,7 +3,7 @@
 // because a member's span depends on the boundary (EQ-30 chords on a circle).
 
 import type { ProjectInputs, SectionInput } from './types';
-import { buildLayout, stiffenerPositions, transversePositions, GeometryError, type Layout } from './geometry';
+import { buildLayout, stiffenerPositions, transversePositions, GeometryError, MIN_SEGMENT_MM, type Layout } from './geometry';
 
 export interface InputError {
   field: string;
@@ -148,6 +148,46 @@ export function validateInputs(inp: ProjectInputs): InputError[] {
     if (!['full', 'user', 'faulkner'].includes(g.effectiveBreadth.method))
       e.push({ field: 'girders.effectiveBreadth.method', message: 'must be full, user or faulkner' });
     if (g.effectiveBreadth.method === 'user') num('girders.effectiveBreadth.user_mm', g.effectiveBreadth.user_mm, { gt: 0 });
+  }
+
+  // ---- Vertical primary girders (Stage 4, schema v6) ----
+  const vg = inp.vgirders;
+  if (vg) {
+    if (!Array.isArray(vg.positions_mm) || vg.positions_mm.length === 0) {
+      e.push({ field: 'vgirders.positions_mm', message: 'give at least one position, or remove the vertical girders' });
+      geomOk = false;
+    }
+    const xsS = geomOk && Number.isFinite(st.spacing_mm) && st.spacing_mm > 0 ? stiffenerPositions(inp) : [];
+    vg.positions_mm.forEach((x, i) => {
+      const f = `vgirders.positions_mm[${i + 1}]`;
+      if (!num(f, x)) geomOk = false;
+      else if (bd.shape === 'rectangle' && Number.isFinite(bd.width_mm) && !(x > 0 && x < bd.width_mm)) {
+        e.push({ field: f, message: 'must lie strictly inside the panel width' });
+        geomOk = false;
+      } else if (bd.shape === 'circle' && Number.isFinite(bd.radius_mm) && !(Math.abs(x) < bd.radius_mm)) {
+        e.push({ field: f, message: 'offset from the centre must be less than the radius (|x| < R)' });
+        geomOk = false;
+      } else {
+        // Either on a stiffener line (it replaces that stiffener, EQ-W20) or clear of it (P-25 spirit).
+        const d = Math.min(Infinity, ...xsS.map((xx) => Math.abs(xx - x)));
+        if (d >= MIN_SEGMENT_MM && d < SLIVER_FRACTION * st.spacing_mm) {
+          const near = xsS.reduce((a, b) => (Math.abs(b - x) < Math.abs(a - x) ? b : a));
+          e.push({ field: f, message: `is only ${round(d)} mm from the stiffener at x = ${round(near)} mm, leaving a very narrow plate bay. Put it on that stiffener line (x = ${round(near)}; it then replaces the stiffener) or move it clear.` });
+          geomOk = false;
+        }
+      }
+    });
+    const sorted = [...vg.positions_mm].sort((a, b) => a - b);
+    for (let i = 1; i < sorted.length; i++)
+      if (!(sorted[i]! - sorted[i - 1]! >= MIN_SEGMENT_MM)) {
+        e.push({ field: 'vgirders.positions_mm', message: 'vertical girder positions must be distinct' });
+        geomOk = false;
+      }
+    if (vg.endCondition !== 'SS' && vg.endCondition !== 'FF') e.push({ field: 'vgirders.endCondition', message: 'must be SS or FF' });
+    section('vgirders.section', vg.section);
+    if (!['full', 'user', 'faulkner'].includes(vg.effectiveBreadth.method))
+      e.push({ field: 'vgirders.effectiveBreadth.method', message: 'must be full, user or faulkner' });
+    if (vg.effectiveBreadth.method === 'user') num('vgirders.effectiveBreadth.user_mm', vg.effectiveBreadth.user_mm, { gt: 0 });
   }
 
   // ---- Transverse stiffeners (schema v4) ----

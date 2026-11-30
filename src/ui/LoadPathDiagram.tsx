@@ -2,11 +2,11 @@
 // to the load (kN), from the applied load, through the member families, to the boundary. Transfers
 // are drawn in the direction the load actually flows (engine ledger, Method B).
 import type { CalcResult, LedgerEntry } from '../engine/run';
-import type { Family } from '../engine/geometry';
+import { FAMILIES, type Family } from '../engine/geometry';
 import { fmt } from '../engine/record';
 import { ledgerMeaning } from '../report/ledgerText';
 
-const FAM_COL: Record<Family, string> = { stiffener: '#33415c', transverse: '#6b7a8f', girder: '#1c2430' };
+const FAM_COL: Record<Family, string> = { stiffener: '#33415c', transverse: '#6b7a8f', girder: '#1c2430', vgirder: '#3b2f4a' };
 
 export function LoadPathDiagram({ r }: { r: CalcResult }) {
   const lay = r.layout;
@@ -14,7 +14,7 @@ export function LoadPathDiagram({ r }: { r: CalcResult }) {
   const names = lay.names;
   const applied = r.ledger.find((l) => l.kind === 'applied')?.value_N ?? 0;
   if (!(applied > 0)) return null;
-  const present = (['transverse', 'stiffener', 'girder'] as Family[]).filter((f) => lay.members.some((m) => m.family === f));
+  const present = FAMILIES.filter((f) => lay.members.some((m) => m.family === f));
   // Columns: softest (Method A order) to stiffest, so load flows left to right.
   const order = r.comparison ? [...r.comparison.levels, ...present.filter((f) => !r.comparison!.levels.includes(f))] : present;
   type NodeId = 'applied' | 'boundary' | Family;

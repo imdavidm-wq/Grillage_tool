@@ -1,4 +1,4 @@
-// Input model, schema version 5.
+// Input model, schema version 6 (v6: vertical primary girders, Stage 4).
 // v2 added girders and equipment on girders/plating; v3 replaced `panel` by `boundary` and
 // added the major-bulkhead (circular) template; v4 added transverse stiffeners and the choice
 // of which family the plating spans to; v5 added the Method A load-path order and plateSpansTo
@@ -62,6 +62,18 @@ export interface TransverseInput {
   connection: 'continuous' | 'intercostal';
 }
 
+/** Vertical primary girders (Stage 4): parallel to the stiffeners, at user plan x positions,
+ *  crossing the horizontal girders and transverses at the same level. On a bulkhead these are the
+ *  vertical webs; on a deck the longitudinal girders. Crossings with the horizontal girders are
+ *  continuous (both members connected). A stiffener at the same x is replaced by the girder (EQ-W20). */
+export interface VGirderInput {
+  /** Plan x of each vertical girder: from the left boundary (rectangle) or the centre (circle). */
+  positions_mm: number[];
+  endCondition: EndCondition;
+  section: SectionInput;
+  effectiveBreadth: { method: EffectiveBreadthMethod; user_mm?: number };
+}
+
 export type GirderLoadInput =
   | { kind: 'point'; girder: number; P_N: number; x_mm: number; factor: number; label?: string }
   | { kind: 'patch'; girder: number; w_N_per_mm: number; x1_mm: number; x2_mm: number; factor: number; label?: string };
@@ -102,6 +114,8 @@ export interface ProjectInputs {
   girderLoads: GirderLoadInput[];
   /** null = no transverse stiffeners. */
   transverses: TransverseInput | null;
+  /** null = no vertical primary girders (Stage 4). */
+  vgirders: VGirderInput | null;
   /** Family the plating spans to (P-05; normally the closer-spaced one). 'transverses' needs
    *  transverses; 'auto' picks the closer-spaced family (P-23, resolvePlateSpansTo in geometry.ts). */
   plateSpansTo: 'stiffeners' | 'transverses' | 'auto';

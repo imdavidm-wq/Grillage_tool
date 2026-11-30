@@ -32,7 +32,11 @@ export function stripArea(R: number, d1: number, d2: number): number {
   return stripF(R, d2) - stripF(R, d1);
 }
 
-export type Family = 'stiffener' | 'transverse' | 'girder';
+export type Family = 'stiffener' | 'transverse' | 'girder' | 'vgirder';
+/** All families, softest-typical first (for stable ordering in tables and checks). */
+export const FAMILIES: Family[] = ['transverse', 'stiffener', 'girder', 'vgirder'];
+/** Primary members: horizontal and vertical girders (Stage 4; P-26). */
+export const isPrimary = (f: Family) => f === 'girder' || f === 'vgirder';
 export interface FamilyWords {
   /** Singular name, e.g. "Vertical stiffener" (member k is "Vertical stiffener k"). */
   one: string;
@@ -52,11 +56,13 @@ export function familyWords(plane: PanelPlane): Record<Family, FamilyWords> {
         stiffener: { one: 'Longitudinal', many: 'longitudinals', short: 'L', runs: 'fore and aft (y)' },
         transverse: { one: 'Transverse stiffener', many: 'transverse stiffeners', short: 'TS', runs: 'athwartships (x)' },
         girder: { one: 'Transverse girder', many: 'transverse girders', short: 'TG', runs: 'athwartships (x)' },
+        vgirder: { one: 'Longitudinal girder', many: 'longitudinal girders', short: 'LG', runs: 'fore and aft (y)' },
       }
     : {
         stiffener: { one: 'Vertical stiffener', many: 'vertical stiffeners', short: 'VS', runs: 'vertically (y)' },
         transverse: { one: 'Transverse stiffener', many: 'transverse stiffeners', short: 'TS', runs: 'horizontally (x)' },
         girder: { one: 'Horizontal girder', many: 'horizontal girders', short: 'HG', runs: 'horizontally (x)' },
+        vgirder: { one: 'Vertical girder', many: 'vertical girders', short: 'VG', runs: 'vertically (y)' },
       };
 }
 
@@ -113,6 +119,9 @@ export interface Layout {
   stiffeners: MemberLine[];
   transverses: MemberLine[];
   girders: MemberLine[];
+  vgirders: MemberLine[];
+  /** Stiffener positions taken by a vertical girder at the same x (EQ-W20); those stiffeners are omitted. */
+  replacedStiffeners_mm: number[];
   /** Plating outboard of the outer pressure strips (across the pressure direction): delivered directly to the boundary. */
   edge: { lo: [number, number]; hi: [number, number]; areaLo: number; areaHi: number };
   /** Crossings dropped because they fall within MIN_SEGMENT_MM of a member end at the boundary. */
@@ -193,8 +202,12 @@ export function transversePositions(inp: ProjectInputs): number[] {
  */
 export function buildLayout(inp: ProjectInputs): Layout {
   const bd = inp.boundary;
-  const xs = stiffenerPositions(inp);
-  if (xs.length === 0) throw new GeometryError('No stiffener fits inside the boundary at this spacing.');
+  const vgx = inp.vgirders ? [...inp.vgirders.positions_mm].sort((a, b) => a - b) : [];
+  const onGirder = (x: number) => vgx.some((g) => Math.abs(g - x) < MIN_SEGMENT_MM);
+  const allXs = stiffenerPositions(inp);
+  const xs = allXs.filter((x) => !onGirder(x));
+  const replacedStiffeners_mm = allXs.filter(onGirder);
+  if (xs.length === 0) throw new GeometryError('No stiffener fits inside the boundary at this spacing (or every stiffener position is taken by a vertical girder).');
   const circle = bd.shape === 'circle';
   const R = circle ? bd.radius_mm : null;
   const xMin = circle ? -R! : 0;
@@ -222,6 +235,7 @@ export function buildLayout(inp: ProjectInputs): Layout {
   xs.forEach((x, i) => add('stiffener', 'v', x, i + 1));
   tys.forEach((y, i) => add('transverse', 'h', y, i + 1));
   gys.forEach((y, i) => add('girder', 'h', y, i + 1));
+  vgx.forEach((x, i) => add('vgirder', 'v', x, i + 1));
 
   // Attached breadth: half-way to the neighbouring parallel members (or the boundary).
   for (const dir of ['v', 'h'] as const) {
@@ -278,6 +292,8 @@ export function buildLayout(inp: ProjectInputs): Layout {
     stiffeners: members.filter((m) => m.family === 'stiffener'),
     transverses: members.filter((m) => m.family === 'transverse'),
     girders: members.filter((m) => m.family === 'girder'),
+    vgirders: members.filter((m) => m.family === 'vgirder'),
+    replacedStiffeners_mm,
     edge: { lo, hi, areaLo: edgeArea(...lo), areaHi: edgeArea(...hi) },
     droppedCrossings,
   };

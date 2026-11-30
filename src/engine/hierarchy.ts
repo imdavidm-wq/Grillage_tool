@@ -12,7 +12,7 @@
 // Method B (coupled grid, the verdict) does not use this order at all.
 
 import type { EffectiveBreadthMethod, EndCondition, SectionInput } from './types';
-import type { Family, Layout, MemberLine } from './geometry';
+import { FAMILIES, type Family, type Layout, type MemberLine } from './geometry';
 import { effectiveBreadth } from './effectiveBreadth';
 import { computeSection } from './section';
 
@@ -56,7 +56,7 @@ export function rankFamilies(
   E: number,
   conn: { hinged: boolean; intercostal: boolean },
 ): Ranking {
-  const fams = (['transverse', 'stiffener', 'girder'] as Family[]).filter((f) => layout.members.some((m) => m.family === f));
+  const fams = FAMILIES.filter((f) => layout.members.some((m) => m.family === f));
   const ranking = fams
     .map((f) => {
       const longest = layout.members.filter((m) => m.family === f).reduce((a, b) => (b.span > a.span ? b : a));

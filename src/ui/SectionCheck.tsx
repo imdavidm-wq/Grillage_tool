@@ -34,7 +34,7 @@ export function EffectiveBreadthCheck({ r, m }: { r: CalcResult; m: MemberResult
   const wHi = Math.min(hi, ml.pos + half);
   const inp = r.inputs;
   const depthOf = (x: MemberLine) => {
-    const sec = x.family === 'stiffener' ? inp.stiffeners.section : x.family === 'girder' ? inp.girders?.section : inp.transverses?.section;
+    const sec = x.family === 'stiffener' ? inp.stiffeners.section : x.family === 'girder' ? inp.girders?.section : x.family === 'vgirder' ? inp.vgirders?.section : inp.transverses?.section;
     return sec ? sectionDepth(sec, inp.plate.t_mm) : 0;
   };
   const maxDepth = Math.max(...par.filter((x) => x.pos >= wLo && x.pos <= wHi).map(depthOf), depthOf(ml));

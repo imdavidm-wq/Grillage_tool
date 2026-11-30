@@ -23,7 +23,7 @@ import { computeSection, sectionSteps, fibreStresses, type SectionProps } from '
 import { effectiveBreadth, type EffectiveBreadthResult } from './effectiveBreadth';
 import { platePanel, type PlateResult } from './plate';
 import { solveGrid, scanRoots, GridError, type GridMember, type GridMemberResult, type GridNode } from './beamGrid';
-import { buildLayout, stripF, GeometryError, planPoint, type Family, type Layout, type MemberLine } from './geometry';
+import { buildLayout, stripF, GeometryError, planPoint, FAMILIES, isPrimary, type Family, type Layout, type MemberLine } from './geometry';
 import { rankFamilies, type FamilyRank } from './hierarchy';
 
 export const ENGINE_VERSION = '0.4.0';
@@ -133,7 +133,7 @@ export interface CalcResult {
   governing: CheckResult | null;
   audits: AuditResult[];
   warnings: Warning[];
-  mass: { plate_kg: number; stiffeners_kg: number; transverses_kg: number; girders_kg: number; total_kg: number; perArea_kg_m2: number };
+  mass: { plate_kg: number; stiffeners_kg: number; transverses_kg: number; girders_kg: number; vgirders_kg: number; total_kg: number; perArea_kg_m2: number };
   sensitivity: { title: string; governing: CheckResult | null } | null;
   /** Multi-level runs: Method A (series, rigid supports) vs Method B (coupled). */
   comparison: {
@@ -143,8 +143,10 @@ export interface CalcResult {
     /** Method A girder results (closed form) and stiffener end reactions on the boundary. */
     girderA: { name: string; RA: number; RB: number; Mmax: number }[];
     stiffenerEndsA_N: number;
-    /** Families carried by Method A, in load-path order. */
+    /** Families carried by Method A, in load-path order (flattened). */
     levels: Family[];
+    /** Method A levels; a level with two families (crossing primaries, P-26) is solved as one grid. */
+    groups: Family[][];
     /** How the Method A order was chosen (P-24) and the stiffness ranking behind it. */
     orderBasis: 'stiffness' | 'declared';
     ranking: FamilyRank[];
@@ -196,7 +198,7 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
     governing: null,
     audits: [],
     warnings: [],
-    mass: { plate_kg: NaN, stiffeners_kg: NaN, transverses_kg: NaN, girders_kg: NaN, total_kg: NaN, perArea_kg_m2: NaN },
+    mass: { plate_kg: NaN, stiffeners_kg: NaN, transverses_kg: NaN, girders_kg: NaN, vgirders_kg: NaN, total_kg: NaN, perArea_kg_m2: NaN },
     sensitivity: null,
     comparison: null,
     grid: null,
@@ -216,6 +218,7 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
 function familyInput(inp: ProjectInputs, f: Family): { section: SectionInput; end: EndCondition; eb: { method: EffectiveBreadthMethod; user_mm?: number } } {
   if (f === 'stiffener') return { section: inp.stiffeners.section, end: inp.stiffeners.endCondition, eb: inp.stiffeners.effectiveBreadth };
   if (f === 'girder') return { section: inp.girders!.section, end: inp.girders!.endCondition, eb: inp.girders!.effectiveBreadth };
+  if (f === 'vgirder') return { section: inp.vgirders!.section, end: inp.vgirders!.endCondition, eb: inp.vgirders!.effectiveBreadth };
   return { section: inp.transverses!.section, end: inp.transverses!.endCondition, eb: inp.transverses!.effectiveBreadth };
 }
 
@@ -350,8 +353,15 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
   // Plate width for the compression warning EQ-W2: the short side of the plate panels.
   const plateWidth = Math.min(st.spacing_mm, inputs.transverses ? inputs.transverses.spacing_mm : Infinity);
   const ctx: Ctx = { inputs, rb, p, sideSign, layout, ownLoads, memberChecks, edgeLoad, plateWidth };
-  const part = inputs.girders || inputs.transverses ? multiLevel(ctx) : oneLevel(ctx);
+  const part = inputs.girders || inputs.transverses || inputs.vgirders ? multiLevel(ctx) : oneLevel(ctx);
   const { members, checks, audits, warnings } = part;
+  if (layout.replacedStiffeners_mm.length)
+    warnings.push({
+      id: 'EQ-W20',
+      kind: 'informational',
+      target: layout.names.vgirder.many,
+      message: `${layout.names.vgirder.one}s stand on the stiffener line${layout.replacedStiffeners_mm.length > 1 ? 's' : ''} at x = ${layout.replacedStiffeners_mm.map((x) => x.toFixed(0)).join(', ')} mm, so those stiffeners are omitted (the girder takes their place); the remaining ${layout.names.stiffener.many} are numbered ${layout.stiffeners.length ? `1 to ${layout.stiffeners.length}` : ''} from the left.`,
+    });
   for (const d of layout.droppedCrossings)
     warnings.push({ id: 'EQ-W16', kind: 'informational', target: `${d.a} / ${d.b}`, message: `These members meet within 1 mm of the boundary, so they are treated as both ending at the boundary there and are not connected.` });
 
@@ -359,11 +369,13 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
   // For each bay between adjacent stiffener lines (or the boundary), panels run between the
   // support lines (girders, transverses, chord ends) of the longer bounding stiffener; for a circle
   // the bay width is taken on the centre line, which is the widest point of the bay (P-20).
-  const lines = [layout.xMin, ...xs, layout.xMax];
+  // Bays between adjacent vertical members (stiffeners and vertical girders) or the boundary.
+  const V = layout.members.filter((m) => m.dir === 'v').sort((a, b) => a.pos - b.pos);
+  const lines = [layout.xMin, ...V.map((m) => m.pos), layout.xMax];
   const panelMap = new Map<string, { w: number; l: number; count: number }>();
-  for (let j = 0; j <= S.length; j++) {
+  for (let j = 0; j <= V.length; j++) {
     const gw = lines[j + 1]! - lines[j]!;
-    const nb = [S[j - 1], S[j]].filter((v): v is MemberLine => !!v);
+    const nb = [V[j - 1], V[j]].filter((v): v is MemberLine => !!v);
     const longer = nb.reduce((a, b) => (b.span > a.span ? b : a));
     const sup = [longer.s0, ...longer.crossings.map((c) => layout.members[c]!.pos), longer.s1];
     for (let i = 0; i + 1 < sup.length; i++) {
@@ -432,8 +444,9 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
   const stiffKg = famKg('stiffener');
   const transKg = famKg('transverse');
   const girdKg = famKg('girder');
-  const total = plateKg + stiffKg + transKg + girdKg;
-  const mass = { plate_kg: plateKg, stiffeners_kg: stiffKg, transverses_kg: transKg, girders_kg: girdKg, total_kg: total, perArea_kg_m2: total / (layout.area * 1e-6) };
+  const vgirdKg = famKg('vgirder');
+  const total = plateKg + stiffKg + transKg + girdKg + vgirdKg;
+  const mass = { plate_kg: plateKg, stiffeners_kg: stiffKg, transverses_kg: transKg, girders_kg: girdKg, vgirders_kg: vgirdKg, total_kg: total, perArea_kg_m2: total / (layout.area * 1e-6) };
 
   // ---- Status (02 §F; D-A) -------------------------------------------------------------
   const governing = checks.reduce<CheckResult | null>((g, c) => (!g || c.U > g.U ? c : g), null);
@@ -920,20 +933,30 @@ function multiLevel(ctx: Ctx): Part {
 
   // ---- Hierarchy (Method A) -----------------------------------------------------------------
   // P-24: by stiffness (default) or the fixed order by member type ('declared', pre-v5 files).
-  const declared: Family[] = (hDir ? (['transverse', 'stiffener', 'girder'] as Family[]) : (['stiffener', 'girder'] as Family[])).filter((f) => M.some((m) => m.family === f));
+  const declared: Family[] = (hDir ? (['transverse', 'stiffener', 'girder', 'vgirder'] as Family[]) : (['stiffener', 'girder', 'vgirder'] as Family[])).filter((f) => M.some((m) => m.family === f));
   const ranked = rankFamilies(layout, (f) => {
     const fi = familyInput(inputs, f);
     return { section: fi.section, end: fi.end, eb: fi.eb };
   }, plate.t_mm, mat.rho_kg_m3, E, { hinged, intercostal });
   const byStiffness = inputs.loadPathOrder === 'stiffness';
-  const order: Family[] = byStiffness ? ranked.order : declared;
-  const rank = (f: Family) => order.indexOf(f);
+  const flat: Family[] = byStiffness ? ranked.order : declared;
+  // P-26: horizontal and vertical girders cross at the same level, so Method A solves them together
+  // as one grid (on the boundary, or on any stiffer level), placed at the stiffer of the two.
+  const bothPrimaries = flat.includes('girder') && flat.includes('vgirder');
+  const topPrimary = Math.max(flat.indexOf('girder'), flat.indexOf('vgirder'));
+  const groups: Family[][] = [];
+  flat.forEach((f, i) => {
+    if (!bothPrimaries || !isPrimary(f)) groups.push([f]);
+    else if (i === topPrimary) groups.push(flat.filter(isPrimary));
+  });
+  const order: Family[] = groups.flat();
+  const rank = (f: Family) => groups.findIndex((g) => g.includes(f));
   const inA = (m: MemberLine) => rank(m.family) >= 0;
   /** Members that support m in the series model: crossing members of a higher level. */
   const supporters = (m: MemberLine) => (inA(m) ? m.crossings.filter((c) => rank(M[c]!.family) > rank(m.family)) : []);
   const at = (m: MemberLine, other: MemberLine) => other.pos - m.s0;
   const hingeAt = (m: MemberLine, other: MemberLine) =>
-    (m.family === 'stiffener' && other.family === 'girder' && hinged) || (m.family === 'transverse' && other.family === 'stiffener' && intercostal);
+    (m.family === 'stiffener' && other.family === 'girder' && hinged) || (m.family === 'transverse' && (other.family === 'stiffener' || other.family === 'vgirder') && intercostal);
   const fam = (m: MemberLine) => familyInput(inputs, m.family);
   const own = M.map((m) => ownLoads(m));
 
@@ -954,30 +977,83 @@ function multiLevel(ctx: Ctx): Part {
     return { resp: gridResponse(gm, 0, sPos.length - 1), slope: gm.slope, closed: null, reac, ends: [g.reactions.get(0)!, g.reactions.get(sPos.length - 1)!] };
   };
 
+  /** P-26: the members of a multi-family level solved together as one grid: crossings inside the
+   *  level are shared nodes, crossings with higher levels are rigid supports. */
+  const solveGroupA = (ms: MemberLine[], loadsOf: (m: MemberLine) => BeamLoad[], EIm: (m: MemberLine) => number): Map<number, ASolution> => {
+    const inGroup = new Set(ms.map((m) => m.id));
+    const gn: GridNode[] = [];
+    const key = new Map<string, number>();
+    const nd = (x: number, y: number, fixed: boolean) => {
+      const k = `${x}|${y}`;
+      if (!key.has(k)) {
+        key.set(k, gn.length);
+        gn.push({ x, y, wFixed: fixed });
+      }
+      return key.get(k)!;
+    };
+    const cross = (a: MemberLine, b: MemberLine, fixed: boolean) => (a.dir === 'v' ? nd(a.pos, b.pos, fixed) : nd(b.pos, a.pos, fixed));
+    const defs = ms.map((m) => {
+      const pa = planPoint(m, 0);
+      const pb = planPoint(m, m.span);
+      const sup = supporters(m);
+      const inner = m.crossings.filter((c) => inGroup.has(c) || sup.includes(c)).map((c) => cross(m, M[c]!, !inGroup.has(c)));
+      const ns = [nd(pa.x, pa.y, true), ...inner, nd(pb.x, pb.y, true)];
+      const end = fam(m).end;
+      const hinges = sup.filter((c) => hingeAt(m, M[c]!)).map((c) => cross(m, M[c]!, true));
+      const gm: GridMember = { name: m.name, nodes: ns, EI: EIm(m), loads: loadsOf(m), fixedStart: end === 'FF', fixedEnd: end === 'FF', hinges };
+      return { m, ns, sup, gm };
+    });
+    const g = solveGrid(gn, defs.map((d) => d.gm));
+    const out = new Map<number, ASolution>();
+    defs.forEach((d, i) => {
+      const gm = g.members[i]!;
+      const reac = new Map<number, number>();
+      for (const c of d.sup) reac.set(c, gm.delivered.get(cross(d.m, M[c]!, true)) ?? 0);
+      const first = d.ns[0]!;
+      const last = d.ns[d.ns.length - 1]!;
+      out.set(d.m.id, { resp: gridResponse(gm, first, last), slope: gm.slope, closed: null, reac, ends: [gm.delivered.get(first) ?? 0, gm.delivered.get(last) ?? 0] });
+    });
+    return out;
+  };
+
   // Level by level with EI = 1: reactions on rigid supports do not depend on EI, so the transfer
   // loads, the moment diagrams (for C_L) and the equipment shares are fixed before sections exist.
   const recv: BeamLoad[][] = M.map(() => []);
   const sections: { eb: EffectiveBreadthResult; sec: SectionProps; share: number }[] = new Array(M.length);
-  for (const f of order)
-    for (const m of M.filter((mm) => mm.family === f)) {
+  const ebPrefix = (m: MemberLine) => `${m.family === 'vgirder' ? 'vg' : m.family[0]}${m.k}.eb`;
+  for (const grp of groups) {
+    const gms = M.filter((mm) => grp.includes(mm.family));
+    // A multi-family level (crossing primaries): its transfer loads to higher levels depend on the
+    // members' relative stiffness, so they come from a solve with the real sections.
+    const joint = grp.length > 1;
+    for (const m of gms) {
       const loadsA = [...own[m.id]!.loads, ...recv[m.id]!];
       const unit = solveA(m, loadsA, 1);
       // Equipment share for the shear-lag rule: own equipment only (pressure and transferred member reactions count as distributed).
       const share = equipmentShare(loadsA, own[m.id]!.nPressure, (ld) => solveA(m, ld, 1).resp, own[m.id]!.loads.length);
-      const cl = m.family === 'girder' ? null : zeroMomentPoints(unit.resp.M, unit.resp.Mmax.x, m.span);
+      const cl = isPrimary(m.family) ? null : zeroMomentPoints(unit.resp.M, unit.resp.Mmax.x, m.span);
       const fi = fam(m);
-      const eb = effectiveBreadth(fi.eb.method, m.b, m.span, fi.end, fi.eb.user_mm, share > 0.5, `${m.family[0]}${m.k}.eb`, cl ?? undefined);
+      const eb = effectiveBreadth(fi.eb.method, m.b, m.span, fi.end, fi.eb.user_mm, share > 0.5, ebPrefix(m), cl ?? undefined);
       sections[m.id] = { eb, sec: computeSection(fi.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3), share };
-      for (const [c, R] of unit.reac) recv[c]!.push({ kind: 'point', P: R, a: at(M[c]!, m), label: m.name });
+      if (!joint) for (const [c, R] of unit.reac) recv[c]!.push({ kind: 'point', P: R, a: at(M[c]!, m), label: m.name });
     }
+    if (joint) {
+      const sol = solveGroupA(gms, (m) => [...own[m.id]!.loads, ...recv[m.id]!], (m) => E * sections[m.id]!.sec.I);
+      for (const m of gms) for (const [c, R] of sol.get(m.id)!.reac) recv[c]!.push({ kind: 'point', P: R, a: at(M[c]!, m), label: m.name });
+    }
+  }
   for (const m of M.filter((mm) => !inA(mm))) {
     // Members outside the series model (transverses when the plating spans to the stiffeners): no Method A loads.
     const fi = fam(m);
-    const eb = effectiveBreadth(fi.eb.method, m.b, m.span, fi.end, fi.eb.user_mm, false, `${m.family[0]}${m.k}.eb`);
+    const eb = effectiveBreadth(fi.eb.method, m.b, m.span, fi.end, fi.eb.user_mm, false, ebPrefix(m));
     sections[m.id] = { eb, sec: computeSection(fi.section, eb.be_mm, plate.t_mm, mat.rho_kg_m3), share: 0 };
   }
   const EIof = (m: MemberLine) => E * sections[m.id]!.sec.I;
-  const A: (ASolution | null)[] = M.map((m) => (inA(m) ? solveA(m, [...own[m.id]!.loads, ...recv[m.id]!], EIof(m)) : null));
+  const A: (ASolution | null)[] = M.map((m) => (inA(m) && groups[rank(m.family)]!.length === 1 ? solveA(m, [...own[m.id]!.loads, ...recv[m.id]!], EIof(m)) : null));
+  for (const grp of groups.filter((g) => g.length > 1)) {
+    const gms = M.filter((mm) => grp.includes(mm.family));
+    for (const [id, a] of solveGroupA(gms, (m) => [...own[m.id]!.loads, ...recv[m.id]!], EIof)) A[id] = a;
+  }
 
   // ---- Method B: coupled grid -------------------------------------------------------------
   const nodes: GridNode[] = [];
@@ -1055,7 +1131,7 @@ function multiLevel(ctx: Ctx): Part {
     const longest = Math.max(...sup.slice(1).map((s, j) => s - sup[j]!));
     memberWarnings(warnings, m.name, eb, sec, share, longest, ctx, -Math.min(mc.fMax.plate, mc.fMin.plate, 0));
     shortChordWarning(warnings, ctx, m.name, m.span, sec.H_mm, m.family === 'stiffener' ? st.spacing_mm : m.b);
-    if (m.family === 'girder' && m.crossings.length === 0)
+    if (isPrimary(m.family) && m.crossings.length === 0)
       warnings.push({ id: 'EQ-W15', kind: 'informational', target: m.name, message: 'No stiffener crosses this girder (its chord ends before the nearest stiffener); it carries only loads applied to it directly.' });
     const datumRel = Math.abs(sec.I_altDatum - sec.I) / sec.I;
     audits.push({ id: 'AUD-09', title: `${m.name}: I_NA independent of datum`, residual: datumRel, tolerance: AUDIT_TOL, pass: datumRel <= AUDIT_TOL });
@@ -1116,7 +1192,7 @@ function multiLevel(ctx: Ctx): Part {
   const aud01 = applied > 0 ? Math.abs(applied - (Rsum + ctx.edgeLoad)) / applied : Math.abs(Rsum + ctx.edgeLoad);
   audits.unshift({ id: 'AUD-01', title: `Global (Method B): applied load = Σ boundary reactions + ${words.edgeAudit}`, residual: aud01, tolerance: AUDIT_TOL, pass: aud01 <= AUDIT_TOL });
   // Per family: own loads = delivered to the boundary + delivered to other members.
-  const fams = (['transverse', 'stiffener', 'girder'] as Family[]).filter((f) => M.some((m) => m.family === f));
+  const fams = FAMILIES.filter((f) => M.some((m) => m.family === f));
   const famTotals = new Map<Family, { load: number; toBoundary: number; toMembers: number }>();
   for (const f of fams) {
     const t = { load: 0, toBoundary: 0, toMembers: 0 };
@@ -1186,7 +1262,7 @@ function multiLevel(ctx: Ctx): Part {
 
   // ---- Record ---------------------------------------------------------------------------------
   const memberMax = (name: string) => memberMaxU(checks, name);
-  for (const f of fams.filter((ff) => ff !== 'girder')) {
+  for (const f of fams.filter((ff) => !isPrimary(ff))) {
     const list = M.filter((m) => m.family === f);
     const gov = list.reduce((a, m) => (memberMax(m.name) > memberMax(a.name) ? m : a));
     const res = members[gov.id]!;
@@ -1219,23 +1295,47 @@ function multiLevel(ctx: Ctx): Part {
     }
     g.steps.push(...stressSteps(prefix, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
   }
-  for (const gl of layout.girders) {
+  for (const gl of [...layout.girders, ...layout.vgirders]) {
     const res = members[gl.id]!;
     const fi = fam(gl);
+    const gp = gl.family === 'vgirder' ? 'vg' : 'g';
     const gg = sectionGroup(
       rb,
-      `g${gl.k}`,
-      `${gl.name} at y = ${gl.pos.toFixed(0)} mm: ${circle ? `chord ${gl.span.toFixed(0)} mm, ` : ''}plate breadth ${gl.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
+      `${gp}${gl.k}`,
+      `${gl.name} at ${gl.dir === 'v' ? 'x' : 'y'} = ${gl.pos.toFixed(0)} mm: ${circle ? `chord ${gl.span.toFixed(0)} mm, ` : ''}plate breadth ${gl.b.toFixed(1)} mm, ${fi.end === 'SS' ? 'simply supported' : 'fixed'} ends`,
       res.eb,
       res.section,
       E,
     );
     const aG = A[gl.id];
     if (aG?.closed) {
-      const ga = rb.group(`g${gl.k}A`, `${gl.name}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}reactions of the members it supports as point loads, Roark closed form (hand-checkable)`);
-      ga.steps.push(...beamSteps(aG.closed, `g${gl.k}.A`));
+      const ga = rb.group(`${gp}${gl.k}A`, `${gl.name}, Method A (series): ${hDir ? 'pressure on its strip and ' : ''}reactions of the members it supports as point loads, Roark closed form (hand-checkable)`);
+      ga.steps.push(...beamSteps(aG.closed, `${gp}${gl.k}.A`));
     }
-    gg.steps.push(...stressSteps(`g${gl.k}`, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
+    gg.steps.push(...stressSteps(`${gp}${gl.k}`, res.section, Math.abs(res.sol.Mmax.value) >= Math.abs(res.sol.Mmin.value) ? res.sol.Mmax.value : res.sol.Mmin.value, Math.abs(res.sol.Vabs.value), sideSign));
+  }
+  for (const grp of groups.filter((g) => g.length > 1)) {
+    const gms = M.filter((m) => grp.includes(m.family));
+    const nX = gms.filter((m) => m.dir === 'v').reduce((a, m) => a + m.crossings.filter((c) => grp.includes(M[c]!.family)).length, 0);
+    const gp = rb.group('P', `Method A, primary level: ${grp.map((x) => NM(x)).join(' and ')} solved together as one grid (P-26)`);
+    gp.steps.push({
+      id: 'P.model',
+      title: 'Crossing primaries as one level',
+      category: 'IDL',
+      ref: 'EQ-22/23',
+      note: `The ${grp.map((x) => NM(x)).join(' and ')} cross at the same level, so neither is a rigid support for the other: they are solved together (${gms.length} members, ${nX} crossings) by the direct-stiffness grid, with the loads received from the level below and the boundary as rigid supports. Their own sharing therefore follows their stiffness, as in Method B; the difference from Method B is only that lower levels sit on rigid supports.`,
+    });
+    for (const m of gms) {
+      const a = A[m.id]!;
+      gp.steps.push({
+        id: `P.${m.id}`,
+        title: `${m.name}: end reactions on the boundary (Method A)`,
+        category: 'NUM',
+        ref: 'EQ-25',
+        note: `Received ${recv[m.id]!.length} point loads from the level below (Σ ${fmtN(recv[m.id]!.reduce((t, l) => t + (l.kind === 'point' ? l.P : 0), 0))} N). End reactions ${fmtN(a.ends[0])} N and ${fmtN(a.ends[1])} N; max moment ${fmtN(a.resp.Mmax.value)} N·mm.`,
+        result: { value: a.ends[0] + a.ends[1], unit: 'N' },
+      });
+    }
   }
   const nInter = M.filter((m) => m.dir === 'v').reduce((a, m) => a + m.crossings.length, 0);
   const gb = rb.group('B', `Method B (coupled): all ${fams.map((f) => NM(f)).join(', ')} in one torsion-free beam grid (verdict basis)`);
@@ -1258,7 +1358,7 @@ function multiLevel(ctx: Ctx): Part {
 
   // ---- Sensitivity b_e = s/2 for the members the plating spans to (Method B forces held) ----
   let gov: CheckResult | null = null;
-  for (const m of M.filter((mm) => mm.strip && mm.family !== 'girder')) {
+  for (const m of M.filter((mm) => mm.strip && !isPrimary(mm.family))) {
     const res = members[m.id]!;
     const sec2 = computeSection(fam(m).section, m.b / 2, plate.t_mm, mat.rho_kg_m3);
     const scaleDef = res.section.I / sec2.I;
@@ -1269,7 +1369,11 @@ function multiLevel(ctx: Ctx): Part {
   const ledger: CalcResult['ledger'] = [{ label: words.applied, value_N: applied, kind: 'applied' }];
   for (const f of fams) ledger.push({ label: `Applied directly to the ${NM(f)} (pressure strips + equipment)`, value_N: famTotals.get(f)!.load, kind: 'direct', to: f });
   // Net transfer between each pair of crossing families, stated in the direction it flows (Method B).
-  const pairs: [Family, Family][] = [['transverse', 'stiffener'], ['stiffener', 'girder']];
+  // Every pair of perpendicular families (transverse/stiffener, transverse/vertical girder,
+  // stiffener/girder, girder/vertical girder), in a fixed order.
+  const dirOf = (x: Family) => (x === 'stiffener' || x === 'vgirder' ? 'v' : 'h');
+  const pairs: [Family, Family][] = [];
+  FAMILIES.forEach((x, i) => FAMILIES.slice(i + 1).forEach((y) => dirOf(x) !== dirOf(y) && pairs.push([x, y])));
   for (const [a0, b0] of pairs) {
     const ms = M.filter((m) => m.family === a0);
     if (!ms.length || !M.some((m) => m.family === b0)) continue;
@@ -1293,6 +1397,7 @@ function multiLevel(ctx: Ctx): Part {
       girderA: layout.girders.filter((g) => A[g.id]).map((g) => ({ name: g.name, RA: A[g.id]!.ends[0], RB: A[g.id]!.ends[1], Mmax: A[g.id]!.resp.Mmax.value })),
       stiffenerEndsA_N: aEnds('stiffener'),
       levels: order,
+      groups,
       orderBasis: byStiffness ? 'stiffness' : 'declared',
       ranking: ranked.ranking,
     },

@@ -41,6 +41,7 @@ export function sg1(): ProjectInputs {
       effectiveBreadth: { method: 'faulkner' },
       connection: 'continuous',
     },
+    vgirders: null,
     plateSpansTo: 'auto',
     loadPathOrder: 'stiffness',
     plateLoads: [],

@@ -7,7 +7,7 @@ import { validateInputs } from './validate';
 import { ENGINE_VERSION } from './run';
 
 export const PROJECT_FORMAT = 'grillage-tool-project';
-export const SCHEMA_VERSION = 5;
+export const SCHEMA_VERSION = 6;
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
@@ -62,6 +62,11 @@ const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
   4: (inputs) => {
     if (typeof inputs !== 'object' || inputs === null) return inputs;
     return { ...(inputs as Record<string, unknown>), loadPathOrder: 'declared', panelPlane: 'bulkhead' };
+  },
+  // v5 → v6 (Stage 4): vertical primary girders introduced; a v5 project has none.
+  5: (inputs) => {
+    if (typeof inputs !== 'object' || inputs === null) return inputs;
+    return { ...(inputs as Record<string, unknown>), vgirders: null };
   },
 };
 
@@ -120,6 +125,14 @@ function checkShape(x: unknown): string[] {
       if (!Array.isArray(x.girders.positions_mm)) errs.push('inputs.girders.positions_mm: missing or not a list.');
       if (!isObj(x.girders.section)) errs.push('inputs.girders.section: missing or not an object.');
       if (!isObj(x.girders.effectiveBreadth)) errs.push('inputs.girders.effectiveBreadth: missing or not an object.');
+    }
+  }
+  if (x.vgirders !== null) {
+    if (!isObj(x.vgirders)) errs.push('inputs.vgirders: must be null or an object.');
+    else {
+      if (!Array.isArray(x.vgirders.positions_mm)) errs.push('inputs.vgirders.positions_mm: missing or not a list.');
+      if (!isObj(x.vgirders.section)) errs.push('inputs.vgirders.section: missing or not an object.');
+      if (!isObj(x.vgirders.effectiveBreadth)) errs.push('inputs.vgirders.effectiveBreadth: missing or not an object.');
     }
   }
   if (x.transverses !== null) {

@@ -124,7 +124,7 @@ export function paintContour(cv: HTMLCanvasElement, r: CalcResult, f: Deflection
     for (const m of lay.members) {
       const a = planPoint(m, 0);
       const b = planPoint(m, m.span);
-      g.lineWidth = m.family === 'girder' ? 2.5 : m.family === 'stiffener' ? 1.5 : 1;
+      g.lineWidth = m.family === 'girder' || m.family === 'vgirder' ? 2.5 : m.family === 'stiffener' ? 1.5 : 1;
       g.beginPath();
       g.moveTo(X(a.x), Y(a.y));
       g.lineTo(X(b.x), Y(b.y));
@@ -269,7 +269,7 @@ function Deformed({ r, f, map, wmax }: { r: CalcResult; f: DeflectionField; map:
     // Member lines on the deformed surface
     g.strokeStyle = '#1c2430';
     for (const m of lay.members) {
-      g.lineWidth = m.family === 'girder' ? 2.5 : m.family === 'stiffener' ? 1.5 : 1;
+      g.lineWidth = m.family === 'girder' || m.family === 'vgirder' ? 2.5 : m.family === 'stiffener' ? 1.5 : 1;
       g.beginPath();
       for (let t = 0; t <= 40; t++) {
         const s = (m.span * t) / 40;
