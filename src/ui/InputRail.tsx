@@ -18,13 +18,14 @@ const SECTION_FIELDS: Record<Section, string[]> = {
   stiffeners: ['stiffeners', 'section', 'effectiveBreadth'],
   transverses: ['transverses'],
   girders: ['girders.', 'girders'],
+  vgirders: ['vgirders'],
   material: ['material'],
   loadpath: ['plateSpansTo', 'loadPathOrder'],
   loads: ['pressure', 'memberLoads', 'girderLoads', 'plateLoads'],
   criteria: ['criteria'],
 };
 const GROUP_SECTIONS: Record<Group, Section[]> = {
-  geometry: ['structure', 'stiffeners', 'transverses', 'girders', 'material', 'loadpath'],
+  geometry: ['structure', 'stiffeners', 'transverses', 'girders', 'vgirders', 'material', 'loadpath'],
   loads: ['loads'],
   criteria: ['criteria'],
 };
@@ -68,6 +69,7 @@ export function InputRail({ inp, update, errors }: { inp: ProjectInputs; update:
     stiffeners: `${names.stiffener.one}s`,
     transverses: 'Transverse stiffeners',
     girders: `${names.girder.one}s`,
+    vgirders: `${names.vgirder.one}s`,
     material: 'Material',
     loadpath: 'Load path',
     loads: 'Loads',
@@ -108,8 +110,9 @@ export function InputRail({ inp, update, errors }: { inp: ProjectInputs; update:
         `${nS} ${names.stiffener.many} @ ${inp.stiffeners.spacing_mm}: ${secText(inp.stiffeners.section)}`,
         inp.transverses && `${nT} transverse stiffeners ≤ ${inp.transverses.spacing_mm}: ${secText(inp.transverses.section)}`,
         inp.girders && `${inp.girders.positions_mm.length} ${names.girder.many}: ${secText(inp.girders.section)}`,
+        inp.vgirders && `${inp.vgirders.positions_mm.length} ${names.vgirder.many}: ${secText(inp.vgirders.section)}`,
         `E ${inp.material.E_MPa / 1000} GPa, σy ${inp.material.sigmaY_MPa} MPa`,
-        (inp.girders || inp.transverses) && `Method A order: ${inp.loadPathOrder === 'stiffness' ? 'by stiffness' : 'by member type'}`,
+        (inp.girders || inp.transverses || inp.vgirders) && `Method A order: ${inp.loadPathOrder === 'stiffness' ? 'by stiffness' : 'by member type'}`,
       ])}
       {card('loads', '2 Loads', [
         `p = ${p.value} ${p.unit} on the ${p.side === 'plate' ? 'plated' : 'stiffener'} side`,
@@ -132,6 +135,7 @@ export function InputRail({ inp, update, errors }: { inp: ProjectInputs; update:
                   {SUB_LABEL[s]}
                   {s === 'transverses' && !inp.transverses ? ' (none)' : ''}
                   {s === 'girders' && !inp.girders ? ' (none)' : ''}
+                  {s === 'vgirders' && !inp.vgirders ? ' (none)' : ''}
                   {n > 0 && <span class="errbadge">{n}</span>}
                 </button>
               );

@@ -48,7 +48,7 @@ export function PlanLegend({ r }: { r: CalcResult }) {
             <svg width="36" height="14" aria-hidden="true">
               <line x1="2" y1="7" x2="34" y2="7" stroke={col[f]} stroke-width={width(rep)} />
             </svg>
-            <b>{w.short}1…{w.short}{ms.length}</b> {w.one.toLowerCase()}s, run {w.runs}
+            <b>{ms.length > 1 ? `${w.short}1…${w.short}${ms.length}` : `${w.short}1`}</b> {w.one.toLowerCase()}s, run {w.runs}
             {I !== undefined && <span class="muted"> · I ≈ {fmt(I, 3)} mm⁴</span>}
           </span>
         );
@@ -228,6 +228,7 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
         {lay.stiffeners.length} {names.stiffener.many} at {fmt(inp.stiffeners.spacing_mm)} mm
         {lay.transverses.length ? ` · ${lay.transverses.length} ${names.transverse.many}${valid && colourByU ? `, max U ${fmt(trU, 2)}` : ''}` : ''}
         {lay.girders.length ? ` · ${lay.girders.length} ${lay.girders.length > 1 ? names.girder.many : names.girder.one.toLowerCase()}` : ''}
+        {lay.vgirders.length ? ` · ${lay.vgirders.length} ${lay.vgirders.length > 1 ? names.vgirder.many : names.vgirder.one.toLowerCase()}` : ''}
         {circle ? ' · c = chord (mm)' : ''}
       </text>
       <text x={8} y={20} font-size="12" fill="#5b6470">

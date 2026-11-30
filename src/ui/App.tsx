@@ -5,7 +5,7 @@ import { validateInputs } from '../engine/validate';
 import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs } from '../engine/example';
 import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
-import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
+import { reportBody, reportDocument, REPORT_CSS, methodAOrder } from '../report/report';
 import { InputRail } from './InputRail';
 import { exportWord } from './exportWord';
 import { LearnProvider, Info, Explain, Tour } from './learn/Learn';
@@ -294,10 +294,10 @@ function LoadPath({ r }: { r: CalcResult }) {
         <div class="kv">
           <b>Method A (series, rigid supports) vs Method B (coupled) <Info id="methodAB" /></b>
           <span>
-            Method A order ({r.comparison.orderBasis === 'stiffness' ? 'by stiffness' : 'by member type'}): {r.comparison.levels.join(' → ')} → boundary
+            Method A order ({r.comparison.orderBasis === 'stiffness' ? 'by stiffness' : 'by member type'}): {methodAOrder(r.comparison.groups, r.layout!.names)} → boundary
           </span>
           <span class="muted">
-            Stiffness k = c·EI/L³: {r.comparison.ranking.map((k) => `${k.family} ${fmt(k.k_N_per_mm, 3)} N/mm`).join(' < ')}
+            Stiffness k = c·EI/L³: {r.comparison.ranking.map((k) => `${r.layout!.names[k.family].many} ${fmt(k.k_N_per_mm, 3)} N/mm`).join(' < ')}
           </span>
           {r.comparison.girderLoads.map((g) => (
             <span key={g.girder}>

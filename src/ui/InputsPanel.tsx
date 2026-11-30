@@ -54,7 +54,7 @@ function Sel<T extends string>(props: { label: string; value: T; options: [T, st
   );
 }
 
-export type Section = 'structure' | 'stiffeners' | 'transverses' | 'girders' | 'material' | 'loadpath' | 'loads' | 'criteria';
+export type Section = 'structure' | 'stiffeners' | 'transverses' | 'girders' | 'vgirders' | 'material' | 'loadpath' | 'loads' | 'criteria';
 
 /** The input fields of one section; the rail (InputRail.tsx) places the sections in dialogs. */
 export function InputSection({ inp, update, errors, section }: { inp: ProjectInputs; update: Update; errors: InputError[]; section: Section }) {
@@ -258,9 +258,10 @@ export function InputSection({ inp, update, errors, section }: { inp: ProjectInp
       )}
       {section === 'girders' && <GirdersPanel inp={inp} update={update} errors={errors} lay={lay} />}
       {section === 'transverses' && <TransversesPanel inp={inp} update={update} errors={errors} lay={lay} />}
+      {section === 'vgirders' && <VGirdersPanel inp={inp} update={update} errors={errors} lay={lay} />}
       {section === 'loadpath' && (
           <div class="body">
-            {!(inp.girders || inp.transverses) && <div class="hint">With one family of stiffeners only, the load path is fixed: plating → stiffeners → boundary. The settings below apply once transverse stiffeners or girders are added.</div>}
+            {!(inp.girders || inp.transverses || inp.vgirders) && <div class="hint">With one family of stiffeners only, the load path is fixed: plating → stiffeners → boundary. The settings below apply once transverse stiffeners or girders are added.</div>}
             {inp.transverses ? (
               <>
                 <Sel
@@ -515,5 +516,73 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
           </>
         )}
       </div>
+  );
+}
+
+function VGirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update: Update; errors: InputError[]; lay: Layout | null }) {
+  const v = inp.vgirders;
+  const bd = inp.boundary;
+  const names = familyWords(planeOf(inp.structureType));
+  return (
+    <div class="body">
+      <label class="field">
+        <span>
+          {names.vgirder.one}s crossing the {names.girder.many} <Info id="vgirders" />
+        </span>
+        <input
+          type="checkbox"
+          style={{ justifySelf: 'start', width: 'auto' }}
+          checked={!!v}
+          onChange={(e) =>
+            update((d) => {
+              if ((e.target as HTMLInputElement).checked) {
+                const s = d.stiffeners.spacing_mm;
+                const mid = d.boundary.shape === 'rectangle' ? Math.round(d.boundary.width_mm / 2 / s) * s : 0;
+                d.vgirders = {
+                  positions_mm: [mid],
+                  endCondition: 'SS',
+                  section: d.girders ? structuredClone(d.girders.section) : { type: 'T', hw_mm: 350, tw_mm: 10, bf_mm: 150, tf_mm: 15 },
+                  effectiveBreadth: { method: 'faulkner' },
+                };
+              } else d.vgirders = null;
+            })
+          }
+        />
+      </label>
+      {v && (
+        <>
+          <label class="field">
+            <span>
+              {bd.shape === 'rectangle' ? 'Positions x from the left boundary' : 'Offsets x from the centre (− left)'} <span class="unit">[mm, comma-separated]</span>
+            </span>
+            <input
+              class={errors.some((x) => x.field.startsWith('vgirders.positions_mm')) ? 'bad' : ''}
+              value={v.positions_mm.join(', ')}
+              onChange={(e) =>
+                update((d) => {
+                  const t = (e.target as HTMLInputElement).value;
+                  d.vgirders!.positions_mm = t.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
+                })
+              }
+            />
+          </label>
+          <div class="hint">
+            Parallel to the {names.stiffener.many}, spanning {bd.shape === 'rectangle' ? `${bd.span_mm} mm between the boundaries` : 'their chords between hull supports'}. Put one on a {names.stiffener.one.toLowerCase()} line to replace that member (EQ-W20)
+            {lay && lay.replacedStiffeners_mm.length ? ` — now replacing x = ${lay.replacedStiffeners_mm.map((x) => Math.round(x)).join(', ')} mm` : ''}. They cross the {names.girder.many} at the same level: Method A solves the two sets together as one grid (P-26).
+          </div>
+          <Sel label="End condition" value={v.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(x) => update((d) => void (d.vgirders!.endCondition = x))} />
+          <SectionFields sec={v.section} prefix="vgirders.section" errors={errors} set={(sec) => update((d) => void (d.vgirders!.section = sec))} />
+          <Sel
+            label="Effective breadth"
+            value={v.effectiveBreadth.method}
+            options={[['faulkner', 'Faulkner Eq. (1), capped'], ['full', 'Full tributary breadth'], ['user', 'User value']]}
+            onChange={(x) => update((d) => void (d.vgirders!.effectiveBreadth = x === 'user' ? { method: x, user_mm: 500 } : { method: x }))}
+          />
+          {v.effectiveBreadth.method === 'user' && (
+            <Num label="User b_e" unit="mm" field="vgirders.effectiveBreadth.user_mm" errors={errors} value={v.effectiveBreadth.user_mm} onChange={(x) => update((d) => void (d.vgirders!.effectiveBreadth.user_mm = x))} />
+          )}
+        </>
+      )}
+    </div>
   );
 }

@@ -3,7 +3,7 @@
 // saved and printed to PDF from the browser.
 
 import type { CalcResult } from '../engine/run';
-import { familyWords } from '../engine/geometry';
+import { familyWords, type Family, type FamilyWords } from '../engine/geometry';
 import { planeOf } from '../engine/types';
 import { ledgerMeaning } from './ledgerText';
 import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
@@ -101,6 +101,11 @@ function stepHtml(st: Step, n: string): string {
   if (st.note) parts.push(`<div class="note">${escapeHtml(st.note)}</div>`);
   parts.push('</div>');
   return parts.join('');
+}
+
+/** Method A levels in words; a joint level (P-26) shown as "[a + b as one grid]". */
+export function methodAOrder(groups: Family[][], w: Record<Family, FamilyWords>): string {
+  return groups.map((g) => (g.length > 1 ? `[${g.map((f) => w[f].many).join(' + ')} as one grid]` : w[g[0]!].many)).join(' → ');
 }
 
 function structureText(r: CalcResult): string {
@@ -295,7 +300,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     );
     const cmp = r.comparison;
     h.push(
-      `<p>Method A order (${cmp.orderBasis === 'stiffness' ? 'by stiffness, P-24' : 'declared by member type'}): ${cmp.levels.map(escapeHtml).join(' → ')} → boundary.</p>`,
+      `<p>Method A order (${cmp.orderBasis === 'stiffness' ? 'by stiffness, P-24' : 'declared by member type'}): ${escapeHtml(methodAOrder(cmp.groups, familyWords(planeOf(inp.structureType))))} → boundary.</p>`,
     );
     h.push('<table class="grid"><tr><th>Family (stiffness rank)</th><th>Representative member</th><th>L (mm)</th><th>b_e (mm)</th><th>I (mm⁴)</th><th>Ends</th><th>k = c·EI/L³ (N/mm)</th></tr>');
     cmp.ranking.forEach((k, i) =>

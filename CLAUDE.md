@@ -31,9 +31,13 @@ older, superseded draft, kept for context only.
   export: report body HTML converted to WordprocessingML with native OMML
   equations and PNG figures; own stored-ZIP writer, no new dependency); step 5 done (learning mode:
   (i) explanations from `src/ui/learn/content.ts`, guided tour, warning
-  explanations); all awaiting review; 3D export, CSV batch and
-  axial/buckling are in `docs/ideas_backlog.md`. Then Stage 4
-  (same-level crossing primaries, η comparison; deck preset).
+  explanations); all awaiting review;
+  3D export, CSV batch and axial/buckling are in `docs/ideas_backlog.md`.
+  **Stage 4** implemented 2026-11-30 (vertical girders crossing the
+  horizontal girders, P-26 joint primary level in Method A, deck structure
+  type, schema v6, η = K/ΣK comparison with AUD-07/EQ-W7, B10/V-E2/V-E3/V-K5
+  verification, R-007); awaiting review. Next: Stage 5 (quick design and
+  explore).
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).
   Repository: https://github.com/imdavidm-wq/Grillage_tool (public hosting
   rules apply). Reference PDFs, page excerpts and `references/_index/*.txt` are
