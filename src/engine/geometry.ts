@@ -10,7 +10,7 @@
 // EQ-31 strip area between offsets d₁ < d₂: A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² asin(d/R)
 // (∫ c(d) dd, DER). EQ-32 member segments from line–line and line–circle intersections (DER).
 
-import { planeOf, type PanelPlane, type ProjectInputs } from './types';
+import { planeOf, type FamilyKey, type PanelPlane, type ProjectInputs } from './types';
 
 export class GeometryError extends Error {}
 
@@ -32,7 +32,7 @@ export function stripArea(R: number, d1: number, d2: number): number {
   return stripF(R, d2) - stripF(R, d1);
 }
 
-export type Family = 'stiffener' | 'transverse' | 'girder' | 'vgirder';
+export type Family = FamilyKey;
 /** All families, softest-typical first (for stable ordering in tables and checks). */
 export const FAMILIES: Family[] = ['transverse', 'stiffener', 'girder', 'vgirder'];
 /** Primary members: horizontal and vertical girders (Stage 4; P-26). */

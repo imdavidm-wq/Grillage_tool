@@ -97,7 +97,7 @@ describe('V-R3 schema v5: migration from v4', () => {
     expect(back.ok).toBe(true);
     if (!back.ok) return;
     expect(back.migratedFrom).toBe(4);
-    expect(back.inputs).toEqual({ ...inp, loadPathOrder: 'declared' });
+    expect(back.inputs).toEqual({ ...inp, loadPathOrder: 'declared', quickDesign: null });
     expect(runCalculation(back.inputs).comparison!.orderBasis).toBe('declared');
   });
 });

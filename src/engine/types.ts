@@ -1,4 +1,4 @@
-// Input model, schema version 6 (v6: vertical primary girders, Stage 4).
+// Input model, schema version 7 (v6: vertical primary girders, Stage 4; v7: quick-design settings, Stage 5).
 // v2 added girders and equipment on girders/plating; v3 replaced `panel` by `boundary` and
 // added the major-bulkhead (circular) template; v4 added transverse stiffeners and the choice
 // of which family the plating spans to; v5 added the Method A load-path order and plateSpansTo
@@ -15,6 +15,27 @@ export type StructureType = 'minorBulkhead' | 'majorBulkhead' | 'deck';
 /** Plane of the panel, derived from the structure type: names only, no effect on the numbers. */
 export type PanelPlane = 'bulkhead' | 'deck';
 export const planeOf = (t: StructureType): PanelPlane => (t === 'deck' ? 'deck' : 'bulkhead');
+
+/** Member families (geometry.ts uses the same names). */
+export type FamilyKey = 'stiffener' | 'transverse' | 'girder' | 'vgirder';
+
+/** Quick-design proportions (EQ-Q1, user-defined heuristics, not design rules):
+ *  T: t_w = tw·h_w, b_f = bf·h_w, t_f = tf·h_w; flat bar: t = t·h. */
+export type RatioSet = { type: 'T'; tw: number; bf: number; tf: number } | { type: 'flat'; t: number };
+
+/** Quick-design settings (Stage 5), stored with the design. All values are the user's. */
+export interface QuickDesignInput {
+  /** Available plate thicknesses, mm (thicknesses round up to the next one, EQ-Q2). */
+  stock_mm: number[];
+  /** Depths and widths round up to a multiple of this, mm. */
+  increment_mm: number;
+  /** Minimum fabrication dimensions, applied after rounding (EQ-Q2). */
+  min: { t_mm: number; hw_mm: number; bf_mm: number };
+  /** Ratio set per family; a family without one cannot use quick design. */
+  ratios: Partial<Record<FamilyKey, RatioSet>>;
+  /** Last section generated per family (for the report); ignored if the section was edited since. */
+  applied: Partial<Record<FamilyKey, { hw_mm: number; raw: Record<string, number>; section: SectionInput }>>;
+}
 
 export type SectionInput =
   | { type: 'T'; hw_mm: number; tw_mm: number; bf_mm: number; tf_mm: number }
@@ -124,6 +145,8 @@ export interface ProjectInputs {
    *  type (transverses → stiffeners → girders). Method B (the verdict) does not depend on it. */
   loadPathOrder: 'stiffness' | 'declared';
   plateLoads: PlateLoadInput[];
+  /** Stage 5 quick-design settings; null = not set up (older projects). */
+  quickDesign: QuickDesignInput | null;
   criteria: {
     /** σ_allow = fBending · σy (member, both fibres). User-defined, no default. */
     fBending: number;

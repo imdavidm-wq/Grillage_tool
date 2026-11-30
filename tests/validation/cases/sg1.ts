@@ -44,6 +44,7 @@ export function sg1(): ProjectInputs {
     plateSpansTo: 'auto',
     loadPathOrder: 'stiffness',
     plateLoads: [],
+    quickDesign: null,
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
 }

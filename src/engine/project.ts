@@ -7,7 +7,7 @@ import { validateInputs } from './validate';
 import { ENGINE_VERSION } from './run';
 
 export const PROJECT_FORMAT = 'grillage-tool-project';
-export const SCHEMA_VERSION = 6;
+export const SCHEMA_VERSION = 7;
 
 export interface ProjectFile {
   format: typeof PROJECT_FORMAT;
@@ -16,9 +16,17 @@ export interface ProjectFile {
   savedAt: string;
   inputs: ProjectInputs;
   notes?: string;
+  /** Stage 5: a saved design to compare against (its own inputs, validated like the design). */
+  baseline?: Baseline | null;
 }
 
-export function serialiseProject(inputs: ProjectInputs, notes = '', now = new Date()): string {
+export interface Baseline {
+  label: string;
+  savedAt: string;
+  inputs: ProjectInputs;
+}
+
+export function serialiseProject(inputs: ProjectInputs, notes = '', now = new Date(), baseline: Baseline | null = null): string {
   const file: ProjectFile = {
     format: PROJECT_FORMAT,
     schemaVersion: SCHEMA_VERSION,
@@ -26,12 +34,13 @@ export function serialiseProject(inputs: ProjectInputs, notes = '', now = new Da
     savedAt: now.toISOString(),
     inputs,
     notes,
+    baseline,
   };
   return JSON.stringify(file, null, 2) + '\n';
 }
 
 export type LoadResult =
-  | { ok: true; inputs: ProjectInputs; notes: string; migratedFrom: number | null }
+  | { ok: true; inputs: ProjectInputs; notes: string; migratedFrom: number | null; baseline: Baseline | null }
   | { ok: false; errors: string[] };
 
 /** Migrations: key = version migrated FROM. Each is explicit and tested (V-R3). */
@@ -72,6 +81,11 @@ const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
     const structureType = panelPlane === 'deck' && rest.structureType === 'minorBulkhead' ? 'deck' : rest.structureType;
     return { ...rest, structureType, vgirders: null };
   },
+  // v6 → v7 (Stage 5): quick-design settings introduced; a v6 project has none (null).
+  6: (inputs) => {
+    if (typeof inputs !== 'object' || inputs === null) return inputs;
+    return { ...(inputs as Record<string, unknown>), quickDesign: null };
+  },
 };
 
 export function parseProject(text: string): LoadResult {
@@ -93,20 +107,35 @@ export function parseProject(text: string): LoadResult {
       ok: false,
       errors: [`File uses schema version ${ver}, newer than this application understands (${SCHEMA_VERSION}). Use a newer version of the tool.`],
     };
-  let inputs: unknown = f.inputs;
-  let migratedFrom: number | null = null;
+  const main = migrateInputs(f.inputs, ver);
+  if (!main.ok) return { ok: false, errors: main.errors };
+  // The baseline (Stage 5) is a second design in the same file: same migration and validation, and
+  // the file is refused if it is invalid (nothing is loaded partially).
+  let baseline: Baseline | null = null;
+  const bl = f.baseline;
+  if (bl !== undefined && bl !== null) {
+    if (typeof bl !== 'object') return { ok: false, errors: ['baseline: must be an object or null.'] };
+    const b = bl as Record<string, unknown>;
+    const r = migrateInputs(b.inputs, ver);
+    if (!r.ok) return { ok: false, errors: r.errors.map((e) => `baseline: ${e}`) };
+    baseline = { label: typeof b.label === 'string' ? b.label : 'Baseline', savedAt: typeof b.savedAt === 'string' ? b.savedAt : '', inputs: r.inputs };
+  }
+  return { ok: true, inputs: main.inputs, notes: typeof f.notes === 'string' ? f.notes : '', migratedFrom: ver < SCHEMA_VERSION ? ver : null, baseline };
+}
+
+function migrateInputs(raw: unknown, ver: number): { ok: true; inputs: ProjectInputs } | { ok: false; errors: string[] } {
+  let inputs: unknown = raw;
   for (let v = ver; v < SCHEMA_VERSION; v++) {
     const m = MIGRATIONS[v];
     if (!m) return { ok: false, errors: [`No migration available from schema version ${v}.`] };
     inputs = m(inputs);
-    migratedFrom = ver;
   }
   const shapeErrors = checkShape(inputs);
   if (shapeErrors.length) return { ok: false, errors: shapeErrors };
   const inp = inputs as ProjectInputs;
   const valErrors = validateInputs(inp);
   if (valErrors.length) return { ok: false, errors: valErrors.map((e) => `${e.field}: ${e.message}`) };
-  return { ok: true, inputs: inp, notes: typeof f.notes === 'string' ? f.notes : '', migratedFrom };
+  return { ok: true, inputs: inp };
 }
 
 /** Structural check before value validation, so that missing objects give clear messages. */
@@ -129,6 +158,13 @@ function checkShape(x: unknown): string[] {
       if (!Array.isArray(x.girders.positions_mm)) errs.push('inputs.girders.positions_mm: missing or not a list.');
       if (!isObj(x.girders.section)) errs.push('inputs.girders.section: missing or not an object.');
       if (!isObj(x.girders.effectiveBreadth)) errs.push('inputs.girders.effectiveBreadth: missing or not an object.');
+    }
+  }
+  if (x.quickDesign !== null) {
+    if (!isObj(x.quickDesign)) errs.push('inputs.quickDesign: must be null or an object.');
+    else {
+      if (!Array.isArray(x.quickDesign.stock_mm)) errs.push('inputs.quickDesign.stock_mm: missing or not a list.');
+      for (const k of ['min', 'ratios', 'applied']) if (!isObj(x.quickDesign[k])) errs.push(`inputs.quickDesign.${k}: missing or not an object.`);
     }
   }
   if (x.vgirders !== null) {

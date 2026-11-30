@@ -202,7 +202,7 @@ describe('V-R3 schema v4: migration from v3 and round trip', () => {
     if (!r.ok) return;
     expect(r.migratedFrom).toBe(3);
     // v3 → v4 → v5: the plating spans to the stiffeners and the fixed (declared) order is kept.
-    expect(r.inputs).toEqual({ ...inp, plateSpansTo: 'stiffeners', loadPathOrder: 'declared' });
+    expect(r.inputs).toEqual({ ...inp, plateSpansTo: 'stiffeners', loadPathOrder: 'declared', quickDesign: null });
   });
   it('three-level project round-trips', () => {
     const inp = exampleMajorBulkheadThreeLevel();

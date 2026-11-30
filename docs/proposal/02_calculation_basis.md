@@ -353,6 +353,18 @@ and the η comparison remain Stage 4.
 | EQ-Q2 | Rounding: thicknesses up to the next available stock value; depths and widths up to the increment; then apply minimum dimensions | USR | Order stated in the report |
 | EQ-O1 | Bounded enumeration over user grids, with optional monotone pruning (only for checks verified monotone in the variable) | NUM | 01 §17 |
 
+**Stage 5 (implemented 2026-11-30, `src/engine/quick.ts`).** EQ-Q1/Q2 as above, in the order: raw
+dimensions → thicknesses up to the next stock value → depths and widths up to the increment →
+minimum dimensions. A thickness above the largest stock value is flagged (never silently capped).
+Ratio sets, stock list, increment and minimums are user inputs stored with the design (schema v7,
+`quickDesign`); new projects start from an invented example set labelled "example only, not a
+design rule" (decided by the engineering lead 2026-11-30). "Find h_w" steps one family's depth up the
+increment grid until the ordinary engine returns PASS, then 5 more steps; any later failure is
+reported as non-monotone. Sensitivity: ±10 % one at a time on span (or R), spacing, plate thickness
+and each family's web depth, output = governing U from ordinary runs. Baseline: a second design
+stored in the project file and validated on load. Rule 8: every candidate and every bar is a normal
+`runCalculation`; the scan never reports a utilisation of its own.
+
 ## K. Draft equation register (Part B rows, to be completed at implementation)
 
 | Eq. ID | Name | Category | Source (ID) | Edition | Location | Application | Key assumptions | Limitations | Impl. | Test |

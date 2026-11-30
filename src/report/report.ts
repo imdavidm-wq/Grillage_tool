@@ -219,6 +219,20 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     h.push(
       `<tr><th>Equipment footprint on plating${ld.label ? ` (${escapeHtml(ld.label)})` : ''}</th><td>${escapeHtml(`${ld.P_N} N × factor ${ld.factor} over x ${ld.x1_mm}–${ld.x2_mm} mm, y ${ld.y1_mm}–${ld.y2_mm} mm`)}</td></tr>`,
     );
+  // Quick design record (EQ-Q1/Q2): only for families whose current section is the generated one.
+  const qd = inp.quickDesign;
+  if (qd)
+    for (const [fam, ap] of Object.entries(qd.applied)) {
+      if (!ap) continue;
+      const cur = fam === 'stiffener' ? inp.stiffeners.section : fam === 'girder' ? inp.girders?.section : fam === 'transverse' ? inp.transverses?.section : inp.vgirders?.section;
+      if (!cur || JSON.stringify(cur) !== JSON.stringify(ap.section)) continue;
+      const r = qd.ratios[fam as keyof typeof qd.ratios];
+      const ratioTxt = r ? (r.type === 'T' ? `t_w/h_w = ${r.tw}, b_f/h_w = ${r.bf}, t_f/h_w = ${r.tf}` : `t/h = ${r.t}`) : 'ratios since changed';
+      const raw = Object.entries(ap.raw).map(([k, v]) => `${k.replace('_mm', '')} ${fmt(v, 4)}`).join(', ');
+      h.push(
+        `<tr><th>Quick design (EQ-Q1/Q2, user-defined): ${escapeHtml(familyWords(planeOf(inp.structureType))[fam as keyof ReturnType<typeof familyWords>].many)}</th><td>${escapeHtml(`h_w = ${ap.hw_mm} mm; ${ratioTxt}; raw: ${raw} mm; rounded up to stock thicknesses [${qd.stock_mm.join(', ')}] mm and ${qd.increment_mm} mm increments, then minimums (t ${qd.min.t_mm}, h_w ${qd.min.hw_mm}, b_f ${qd.min.bf_mm} mm) → the section above. The engine treats it as an ordinary section.`)}</td></tr>`,
+      );
+    }
   const c = inp.criteria;
   h.push(
     `<tr><th>Acceptance criteria <span class="cat cat-USR">USER-DEFINED</span></th><td>σ_allow = ${c.fBending}·σy (members), ${c.fPlate}·σy (plate); τ_allow = ${c.fShear}·σy/√3; member δ ≤ L/${c.memberDeflectionRatio}${c.plateDeflectionRatio !== null ? `; plate δ ≤ b/${c.plateDeflectionRatio}` : '; plate deflection not checked'}</td></tr>`,

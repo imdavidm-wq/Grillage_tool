@@ -1,6 +1,19 @@
 // Invented, round-number examples (generic and unclassified; Addendum B item 3).
 // Not defaults: material and criteria values are illustrative only.
-import type { ProjectInputs } from './types';
+import type { ProjectInputs, QuickDesignInput } from './types';
+
+/** Invented quick-design settings (Stage 5): EXAMPLE ONLY, not design rules or a real stock list.
+ *  Every value is meant to be replaced by the user's own (EQ-Q1/Q2 are user-defined). */
+export function exampleQuickDesign(): QuickDesignInput {
+  const T = { type: 'T' as const, tw: 0.06, bf: 0.45, tf: 0.08 };
+  return {
+    stock_mm: [6, 8, 10, 12, 15, 20, 25, 30, 40],
+    increment_mm: 5,
+    min: { t_mm: 6, hw_mm: 50, bf_mm: 50 },
+    ratios: { stiffener: { ...T }, transverse: { ...T }, girder: { type: 'T', tw: 0.03, bf: 0.4, tf: 0.05 }, vgirder: { type: 'T', tw: 0.03, bf: 0.4, tf: 0.05 } },
+    applied: {},
+  };
+}
 
 export function exampleInputs(): ProjectInputs {
   return {
@@ -24,6 +37,7 @@ export function exampleInputs(): ProjectInputs {
     plateSpansTo: 'auto',
     loadPathOrder: 'stiffness',
     plateLoads: [],
+    quickDesign: exampleQuickDesign(),
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
 }
@@ -76,6 +90,7 @@ export function exampleMajorBulkhead(): ProjectInputs {
     plateSpansTo: 'auto',
     loadPathOrder: 'stiffness',
     plateLoads: [],
+    quickDesign: exampleQuickDesign(),
     criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
   };
 }

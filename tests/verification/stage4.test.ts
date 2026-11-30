@@ -114,7 +114,7 @@ describe('V-R3 schema v6: migration from v5', () => {
     const back = parseProject(v5({ ...rest, panelPlane: 'deck' }));
     expect(back.ok).toBe(true);
     if (!back.ok) return;
-    expect(back.inputs).toEqual({ ...inp, structureType: 'deck' });
+    expect(back.inputs).toEqual({ ...inp, structureType: 'deck', quickDesign: null });
     expect(runCalculation(back.inputs).governing!.U).toBeCloseTo(runCalculation(inp).governing!.U, 12);
   });
   it('a v5 bulkhead stays a minor bulkhead', async () => {
@@ -123,6 +123,6 @@ describe('V-R3 schema v6: migration from v5', () => {
     const inp = mk();
     const { vgirders: _drop, ...rest } = inp;
     const back = parseProject(v5({ ...rest, panelPlane: 'bulkhead' }));
-    expect(back.ok && back.inputs).toEqual(inp);
+    expect(back.ok && back.inputs).toEqual({ ...inp, quickDesign: null });
   });
 });
