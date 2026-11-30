@@ -1,6 +1,6 @@
 // Stepped input form (01 §12). Values are edited in place on a cloned input object;
 // the calculation runs only when the user presses Run (01 §11).
-import type { ProjectInputs, MemberLoadInput, SectionInput, StructureType, PanelPlane } from '../engine/types';
+import { planeOf, type ProjectInputs, type MemberLoadInput, type SectionInput, type StructureType } from '../engine/types';
 import type { InputError } from '../engine/validate';
 import { buildLayout, stiffenerPositions, familyWords, type Layout } from '../engine/geometry';
 import { Info } from './learn/Learn';
@@ -68,18 +68,22 @@ export function InputSection({ inp, update, errors, section }: { inp: ProjectInp
     update((d) => {
       if (t === d.structureType) return;
       d.structureType = t;
-      if (t === 'majorBulkhead') d.panelPlane = 'bulkhead';
-      d.boundary = t === 'majorBulkhead' ? { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true } : { shape: 'rectangle', width_mm: 3000, span_mm: 2000 };
+      // Minor bulkhead and deck share the rectangle: only member names change. Switching to or from
+      // the circle resets the boundary and everything positioned on it.
+      const toCircle = t === 'majorBulkhead';
+      if (toCircle === (d.boundary.shape === 'circle')) return;
+      d.boundary = toCircle ? { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true } : { shape: 'rectangle', width_mm: 3000, span_mm: 2000 };
       d.memberLoads = [];
       d.girderLoads = [];
       d.plateLoads = [];
-      if (d.girders) d.girders.positions_mm = t === 'majorBulkhead' ? [-1200, 1200] : [1000];
+      if (d.girders) d.girders.positions_mm = toCircle ? [-1200, 1200] : [1000];
+      if (d.vgirders) d.vgirders.positions_mm = toCircle ? [-1800, 1800] : [1500];
     });
   /** Span of stiffener k (or girder g) for default load positions; NaN if the layout is not available. */
   const stiffSpan = (d: ProjectInputs, k: number) => tryLayout(d)?.stiffeners[k - 1]?.span ?? NaN;
   const girdSpan = (d: ProjectInputs, g: number) => tryLayout(d)?.girders[g - 1]?.span ?? NaN;
   const midStiffener = lay ? Math.ceil(lay.stiffeners.length / 2) : 1;
-  const names = familyWords(inp.panelPlane);
+  const names = familyWords(planeOf(inp.structureType));
   const t = inp.transverses;
   const closer = t ? (t.spacing_mm < inp.stiffeners.spacing_mm ? 'transverses' : 'stiffeners') : 'stiffeners';
   const spansTo = lay ? (lay.pressureDir === 'h' ? 'transverses' : 'stiffeners') : closer;
@@ -90,21 +94,15 @@ export function InputSection({ inp, update, errors, section }: { inp: ProjectInp
           <Sel<StructureType>
             label="Type"
             value={inp.structureType}
-            options={[['minorBulkhead', 'Minor bulkhead (rectangular)'], ['majorBulkhead', 'Major bulkhead (circular)']]}
+            options={[['minorBulkhead', 'Minor bulkhead (rectangular)'], ['deck', 'Deck (rectangular)'], ['majorBulkhead', 'Major bulkhead (circular)']]}
             onChange={setType}
-          />
-          <Sel<PanelPlane>
-            label="Panel plane (member names)"
-            value={inp.panelPlane}
-            options={circle ? [['bulkhead', 'Bulkhead: vertical / transverse']] : [['bulkhead', 'Bulkhead: vertical / transverse'], ['deck', 'Deck: longitudinal / transverse']]}
-            onChange={(v) => update((d) => void (d.panelPlane = v))}
           />
           <label class="field">
             <span>Title</span>
             <input value={inp.title} onInput={(e) => update((d) => void (d.title = (e.target as HTMLInputElement).value))} />
           </label>
           <div class="hint">
-            Changing the type resets the boundary, girder positions and equipment loads (their coordinates depend on the boundary). Panel plane only changes member names (bulkhead: vertical / transverse; deck: longitudinal / transverse); the deck preset arrives in Stage 4. Use
+            Minor bulkhead and deck are both rectangular; the type sets the member names (bulkhead: vertical stiffeners and horizontal girders; deck: longitudinals and transverse girders). Changing to or from the major bulkhead resets the boundary, girder positions and equipment loads (their coordinates depend on the boundary). Use
             invented, generic data only (the published tool is public).
           </div>
         </div>
@@ -358,7 +356,7 @@ function GirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update
   return (
       <div class="body">
         <label class="field">
-          <span>{familyWords(inp.panelPlane).stiffener.one}s supported by {familyWords(inp.panelPlane).girder.many}</span>
+          <span>{familyWords(planeOf(inp.structureType)).stiffener.one}s supported by {familyWords(planeOf(inp.structureType)).girder.many}</span>
           <input
             type="checkbox"
             style={{ justifySelf: 'start', width: 'auto' }}
@@ -471,7 +469,7 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
   return (
       <div class="body">
         <label class="field">
-          <span>Transverse stiffeners (crossing the {familyWords(inp.panelPlane).stiffener.many})</span>
+          <span>Transverse stiffeners (crossing the {familyWords(planeOf(inp.structureType)).stiffener.many})</span>
           <input
             type="checkbox"
             style={{ justifySelf: 'start', width: 'auto' }}

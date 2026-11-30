@@ -39,14 +39,11 @@ export function validateInputs(inp: ProjectInputs): InputError[] {
   // ---- Boundary (template ↔ shape) ----
   const bd = inp.boundary;
   let geomOk = true;
-  if (inp.panelPlane !== 'bulkhead' && inp.panelPlane !== 'deck') e.push({ field: 'panelPlane', message: 'must be bulkhead or deck' });
-  else if (inp.structureType === 'majorBulkhead' && inp.panelPlane !== 'bulkhead')
-    e.push({ field: 'panelPlane', message: 'a major bulkhead is a bulkhead (vertical stiffeners)' });
-  if (inp.structureType === 'minorBulkhead') {
-    if (bd.shape !== 'rectangle') e.push({ field: 'boundary.shape', message: 'a minor bulkhead has a rectangular boundary' });
+  if (inp.structureType === 'minorBulkhead' || inp.structureType === 'deck') {
+    if (bd.shape !== 'rectangle') e.push({ field: 'boundary.shape', message: `a ${inp.structureType === 'deck' ? 'deck' : 'minor bulkhead'} has a rectangular boundary` });
   } else if (inp.structureType === 'majorBulkhead') {
     if (bd.shape !== 'circle') e.push({ field: 'boundary.shape', message: 'a major bulkhead has a circular boundary' });
-  } else e.push({ field: 'structureType', message: 'must be minorBulkhead or majorBulkhead' });
+  } else e.push({ field: 'structureType', message: 'must be minorBulkhead, deck or majorBulkhead' });
   if (bd.shape === 'rectangle') {
     geomOk = num('boundary.width_mm', bd.width_mm, { gt: 0 }) && geomOk;
     geomOk = num('boundary.span_mm', bd.span_mm, { gt: 0 }) && geomOk;

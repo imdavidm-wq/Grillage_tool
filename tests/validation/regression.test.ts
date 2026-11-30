@@ -5,7 +5,7 @@
 // changes; it is neither verification nor validation in itself.
 import { describe, expect, it } from 'vitest';
 import { runCalculation } from '../../src/engine/run';
-import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel } from '../../src/engine/example';
+import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs } from '../../src/engine/example';
 import { sg1 } from './cases/sg1';
 import { summary } from './summary';
 
@@ -15,6 +15,8 @@ const cases = {
   'example major bulkhead': exampleMajorBulkhead,
   'example major bulkhead, three levels': exampleMajorBulkheadThreeLevel,
   'SG-1 lateral pressure': sg1,
+  'example major bulkhead with vertical webs': exampleMajorBulkheadWebs,
+  'example deck grillage': exampleDeckGrillage,
 };
 
 describe('Regression snapshots', () => {

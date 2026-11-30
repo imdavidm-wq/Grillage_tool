@@ -220,8 +220,8 @@ export function PlanView({ r, colourByU }: { r: CalcResult; colourByU: boolean }
       <g transform={`translate(${circle ? 18 : 14},${H - 44})`} font-size="10" fill="#5b6470">
         <line x1="0" y1="0" x2="30" y2="0" stroke="#5b6470" stroke-width="1.5" marker-end="url(#ax)" />
         <line x1="0" y1="0" x2="0" y2="-30" stroke="#5b6470" stroke-width="1.5" marker-end="url(#ax)" />
-        <text x="34" y="4">x {inp.panelPlane === 'deck' ? '(athwartships)' : '(horizontal)'}</text>
-        <text x="4" y="-34">y {inp.panelPlane === 'deck' ? '(fore–aft)' : '(up)'}</text>
+        <text x="34" y="4">x {inp.structureType === 'deck' ? '(athwartships)' : '(horizontal)'}</text>
+        <text x="4" y="-34">y {inp.structureType === 'deck' ? '(fore–aft)' : '(up)'}</text>
       </g>
       <text x={W / 2} y={H - 10} text-anchor="middle" font-size="12">
         {circle ? `R = ${fmt(R)} mm · ` : `${fmt(Bw)} × ${fmt(Lh)} mm · `}

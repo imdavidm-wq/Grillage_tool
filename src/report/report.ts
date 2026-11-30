@@ -4,6 +4,7 @@
 
 import type { CalcResult } from '../engine/run';
 import { familyWords } from '../engine/geometry';
+import { planeOf } from '../engine/types';
 import { ledgerMeaning } from './ledgerText';
 import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
 import { texToMathML, escapeHtml } from './mathml';
@@ -103,11 +104,11 @@ function stepHtml(st: Step, n: string): string {
 
 function structureText(r: CalcResult): string {
   const lv = r.comparison?.levels;
-  const w = familyWords(r.inputs.panelPlane);
+  const w = familyWords(planeOf(r.inputs.structureType));
   const fams = [r.inputs.transverses ? w.transverse.many : '', w.stiffener.many, r.inputs.girders ? w.girder.many : ''].filter(Boolean).join(', ');
   const path = lv ? `${lv.length} level${lv.length > 1 ? 's' : ''} in series (${lv.map((f) => w[f].many).join(' → ')})` : 'one level';
   const base =
-    r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : r.inputs.panelPlane === 'deck' ? 'Deck panel, rectangular boundary' : 'Minor bulkhead, rectangular boundary';
+    r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : r.inputs.structureType === 'deck' ? 'Deck panel, rectangular boundary' : 'Minor bulkhead, rectangular boundary';
   return `${base}: ${fams}; ${path}`;
 }
 

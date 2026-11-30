@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ProjectInputs } from '../engine/types';
 import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
 import { validateInputs } from '../engine/validate';
-import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel } from '../engine/example';
+import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs } from '../engine/example';
 import { serialiseProject, parseProject } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, reportDocument, REPORT_CSS } from '../report/report';
@@ -21,6 +21,8 @@ const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Minor bulkhead with girder', exampleWithGirder],
   ['Major bulkhead, two levels', exampleMajorBulkhead],
   ['Major bulkhead, three levels', exampleMajorBulkheadThreeLevel],
+  ['Major bulkhead with vertical webs', exampleMajorBulkheadWebs],
+  ['Deck grillage', exampleDeckGrillage],
 ];
 
 /** Pause after the last edit before recalculating, so half-typed numbers do not flash errors. */

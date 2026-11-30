@@ -63,10 +63,14 @@ const MIGRATIONS: Record<number, (inputs: unknown) => unknown> = {
     if (typeof inputs !== 'object' || inputs === null) return inputs;
     return { ...(inputs as Record<string, unknown>), loadPathOrder: 'declared', panelPlane: 'bulkhead' };
   },
-  // v5 → v6 (Stage 4): vertical primary girders introduced; a v5 project has none.
+  // v5 → v6 (Stage 4): vertical primary girders introduced (a v5 project has none), and the deck
+  // became a structure type: a v5 minor bulkhead named as a deck (panelPlane 'deck') is a deck;
+  // panelPlane is removed (names now follow the structure type).
   5: (inputs) => {
     if (typeof inputs !== 'object' || inputs === null) return inputs;
-    return { ...(inputs as Record<string, unknown>), vgirders: null };
+    const { panelPlane, ...rest } = inputs as Record<string, unknown>;
+    const structureType = panelPlane === 'deck' && rest.structureType === 'minorBulkhead' ? 'deck' : rest.structureType;
+    return { ...rest, structureType, vgirders: null };
   },
 };
 
@@ -110,8 +114,8 @@ function checkShape(x: unknown): string[] {
   const errs: string[] = [];
   const isObj = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
   if (!isObj(x)) return ['inputs: missing or not an object.'];
-  if (x.structureType !== 'minorBulkhead' && x.structureType !== 'majorBulkhead')
-    errs.push('inputs.structureType: must be "minorBulkhead" or "majorBulkhead" in this version.');
+  if (x.structureType !== 'minorBulkhead' && x.structureType !== 'majorBulkhead' && x.structureType !== 'deck')
+    errs.push('inputs.structureType: must be "minorBulkhead", "deck" or "majorBulkhead" in this version.');
   if (isObj(x.boundary) && x.boundary.shape !== 'rectangle' && x.boundary.shape !== 'circle')
     errs.push('inputs.boundary.shape: must be "rectangle" or "circle".');
   for (const k of ['boundary', 'plate', 'material', 'pressure', 'stiffeners', 'criteria'])

@@ -3,7 +3,7 @@
 // calculation keeps running behind an open dialog (auto-run), so the results update as you type.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import type { ComponentChildren } from 'preact';
-import type { ProjectInputs, SectionInput } from '../engine/types';
+import { planeOf, type ProjectInputs, type SectionInput } from '../engine/types';
 import type { InputError } from '../engine/validate';
 import { familyWords, transversePositions, stiffenerPositions } from '../engine/geometry';
 import { InputSection, type Section } from './InputsPanel';
@@ -14,7 +14,7 @@ type Group = 'geometry' | 'loads' | 'criteria';
 
 /** Field-name prefixes of each section, for error badges. */
 const SECTION_FIELDS: Record<Section, string[]> = {
-  structure: ['structureType', 'panelPlane', 'boundary', 'plate', 'geometry', 'structure'],
+  structure: ['structureType', 'boundary', 'plate', 'geometry', 'structure'],
   stiffeners: ['stiffeners', 'section', 'effectiveBreadth'],
   transverses: ['transverses'],
   girders: ['girders.', 'girders'],
@@ -56,7 +56,7 @@ function Dialog({ open, title, onClose, children }: { open: boolean; title: stri
 export function InputRail({ inp, update, errors }: { inp: ProjectInputs; update: Update; errors: InputError[] }) {
   const [open, setOpen] = useState<Group | null>(null);
   const [sub, setSub] = useState<Section>('structure');
-  const names = familyWords(inp.panelPlane);
+  const names = familyWords(planeOf(inp.structureType));
   const bd = inp.boundary;
   const nS = stiffenerPositions(inp).length;
   const nT = inp.transverses ? transversePositions(inp).length : 0;
@@ -104,7 +104,7 @@ export function InputRail({ inp, update, errors }: { inp: ProjectInputs; update:
     <div class="rail">
       {card('geometry', '1 Geometry & material', [
         inp.title,
-        `${inp.structureType === 'majorBulkhead' ? 'Major bulkhead' : inp.panelPlane === 'deck' ? 'Deck panel' : 'Minor bulkhead'}: ${bd.shape === 'rectangle' ? `${bd.width_mm} × ${bd.span_mm} mm` : `circle R ${bd.radius_mm} mm`}, plate ${inp.plate.t_mm} mm`,
+        `${inp.structureType === 'majorBulkhead' ? 'Major bulkhead' : inp.structureType === 'deck' ? 'Deck panel' : 'Minor bulkhead'}: ${bd.shape === 'rectangle' ? `${bd.width_mm} × ${bd.span_mm} mm` : `circle R ${bd.radius_mm} mm`}, plate ${inp.plate.t_mm} mm`,
         `${nS} ${names.stiffener.many} @ ${inp.stiffeners.spacing_mm}: ${secText(inp.stiffeners.section)}`,
         inp.transverses && `${nT} transverse stiffeners ≤ ${inp.transverses.spacing_mm}: ${secText(inp.transverses.section)}`,
         inp.girders && `${inp.girders.positions_mm.length} ${names.girder.many}: ${secText(inp.girders.section)}`,

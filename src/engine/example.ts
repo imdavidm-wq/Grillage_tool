@@ -5,7 +5,6 @@ import type { ProjectInputs } from './types';
 export function exampleInputs(): ProjectInputs {
   return {
     structureType: 'minorBulkhead',
-    panelPlane: 'bulkhead',
     title: 'Example minor bulkhead (invented data)',
     boundary: { shape: 'rectangle', width_mm: 3000, span_mm: 2000 },
     plate: { t_mm: 8, edgeCondition: 'clamped' },
@@ -52,7 +51,6 @@ export function exampleWithGirder(): ProjectInputs {
 export function exampleMajorBulkhead(): ProjectInputs {
   return {
     structureType: 'majorBulkhead',
-    panelPlane: 'bulkhead',
     title: 'Example major bulkhead (invented data)',
     boundary: { shape: 'circle', radius_mm: 3500, stiffenerOnCentreline: true },
     plate: { t_mm: 12, edgeCondition: 'clamped' },
@@ -97,5 +95,31 @@ export function exampleMajorBulkheadThreeLevel(): ProjectInputs {
     effectiveBreadth: { method: 'faulkner' },
     connection: 'continuous',
   };
+  return e;
+}
+
+/** Invented deck grillage (Stage 4): longitudinals continuous through transverse stiffeners (deck
+ *  beams), one longitudinal girder on the centre line crossing two transverse girders, all simply
+ *  supported at the boundary. Round numbers; not a real design. */
+export function exampleDeckGrillage(): ProjectInputs {
+  const e = exampleInputs();
+  e.structureType = 'deck';
+  e.title = 'Example deck grillage (invented data)';
+  e.boundary = { shape: 'rectangle', width_mm: 6000, span_mm: 9000 };
+  e.plate = { t_mm: 10, edgeCondition: 'clamped' };
+  e.pressure = { value: 30, unit: 'kPa', side: 'plate' };
+  e.stiffeners = { spacing_mm: 600, endCondition: 'SS', section: { type: 'T', hw_mm: 150, tw_mm: 8, bf_mm: 80, tf_mm: 10 }, effectiveBreadth: { method: 'faulkner' } };
+  e.memberLoads = [];
+  e.transverses = { spacing_mm: 1500, endCondition: 'SS', section: { type: 'T', hw_mm: 250, tw_mm: 10, bf_mm: 100, tf_mm: 12 }, effectiveBreadth: { method: 'faulkner' }, connection: 'continuous' };
+  e.girders = { positions_mm: [3000, 6000], endCondition: 'SS', section: { type: 'T', hw_mm: 500, tw_mm: 12, bf_mm: 200, tf_mm: 20 }, effectiveBreadth: { method: 'faulkner' }, stiffenerConnection: 'continuous' };
+  e.vgirders = { positions_mm: [3000], endCondition: 'SS', section: { type: 'T', hw_mm: 500, tw_mm: 12, bf_mm: 200, tf_mm: 20 }, effectiveBreadth: { method: 'faulkner' } };
+  return e;
+}
+
+/** Invented major bulkhead with two vertical webs crossing the two horizontal girders (Stage 4). */
+export function exampleMajorBulkheadWebs(): ProjectInputs {
+  const e = exampleMajorBulkhead();
+  e.title = 'Example major bulkhead with vertical webs (invented data)';
+  e.vgirders = { positions_mm: [-1800, 1800], endCondition: 'SS', section: { type: 'T', hw_mm: 600, tw_mm: 15, bf_mm: 250, tf_mm: 25 }, effectiveBreadth: { method: 'faulkner' } };
   return e;
 }

@@ -10,7 +10,7 @@
 // EQ-31 strip area between offsets d₁ < d₂: A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² asin(d/R)
 // (∫ c(d) dd, DER). EQ-32 member segments from line–line and line–circle intersections (DER).
 
-import type { PanelPlane, ProjectInputs } from './types';
+import { planeOf, type PanelPlane, type ProjectInputs } from './types';
 
 export class GeometryError extends Error {}
 
@@ -226,7 +226,7 @@ export function buildLayout(inp: ProjectInputs): Layout {
     }
     return dir === 'v' ? [0, bd.span_mm] : [0, bd.width_mm];
   };
-  const names = familyWords(inp.panelPlane);
+  const names = familyWords(planeOf(inp.structureType));
   const members: MemberLine[] = [];
   const add = (family: Family, dir: 'v' | 'h', pos: number, k: number) => {
     const [s0, s1] = extent(dir, pos);

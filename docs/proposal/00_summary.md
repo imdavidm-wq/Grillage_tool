@@ -116,6 +116,7 @@ instruction was "use best guesses", so the recommendation above is adopted.
 | Addendum B | GitHub Pages and local `file://` delivery from one build; versioned JSON project files; generic material only. **Decided 2026-11-26 before the first push:** the open-access reference PDFs, their page excerpts and extracted text stay local only (git-ignored and removed from history); only citations and paraphrase are published |
 | D-D | **Decided 2026-11-26:** transverse stiffeners added as a third member family, for both templates (the rectangular template also serves decks). The plating spans to either family (P-21/P-22) |
 | D-E | **Decided 2026-11-26:** results recalculate automatically 250 ms after the last edit (a run takes up to ~80 ms for the largest example). This replaces "run on demand" in 01 §11; an Auto switch restores the Run button. Each displayed result still corresponds to one input state, and nothing is exported while an update is pending |
+| D-F | **Decided 2026-11-30 (answers Q5):** deck default topology: longitudinals and transverses both continuous and connected at every crossing (a true grillage, Method B), with intercostal transverses selectable. Crossing primaries (vertical + horizontal girders) are one Method A level solved as a grid (P-26). The deck is a structure type (schema v6) |
 
 Node.js v26.13.1 LTS installed at user level (D-1). Git initialised (D-11).
 Full revision record: `04_revisions_after_review.md`.
@@ -132,8 +133,8 @@ Full revision record: `04_revisions_after_review.md`.
    named load cases (e.g. test vs operating)?
 4. Do end brackets need to be modelled in the span definition at concept
    stage, or is centre-to-centre span acceptable for V1?
-5. For decks: are longitudinals usually continuous over transverses (series)
-   or genuinely crossing at the same level? This sets the default topology.
+5. ~~For decks: are longitudinals usually continuous over transverses (series)
+   or genuinely crossing at the same level?~~ Answered: D-F.
 6. Can secure target machines open a local HTML file in Edge or Chrome?
 7. Should the tool display results in kN and kN·m (with N/mm internally)?
 

@@ -9,10 +9,12 @@ export type EndCondition = 'SS' | 'FF';
 export type PlateEdgeCondition = 'clamped' | 'simplySupported';
 export type PressureSide = 'plate' | 'stiffener';
 export type EffectiveBreadthMethod = 'full' | 'user' | 'faulkner';
-export type StructureType = 'minorBulkhead' | 'majorBulkhead';
-/** Plane of the panel, for member names only (v5): a bulkhead has vertical stiffeners and
- *  horizontal girders; a deck has longitudinals and transverse girders. No effect on the numbers. */
+/** Template (v6): minor bulkhead and deck are rectangular, a major bulkhead circular. The type
+ *  also sets the member names (bulkhead: vertical / horizontal; deck: longitudinal / transverse). */
+export type StructureType = 'minorBulkhead' | 'majorBulkhead' | 'deck';
+/** Plane of the panel, derived from the structure type: names only, no effect on the numbers. */
 export type PanelPlane = 'bulkhead' | 'deck';
+export const planeOf = (t: StructureType): PanelPlane => (t === 'deck' ? 'deck' : 'bulkhead');
 
 export type SectionInput =
   | { type: 'T'; hw_mm: number; tw_mm: number; bf_mm: number; tf_mm: number }
@@ -94,8 +96,6 @@ export interface PlateLoadInput {
 export interface ProjectInputs {
   /** Template: minor bulkhead = rectangular boundary; major bulkhead = circular boundary. */
   structureType: StructureType;
-  /** Bulkhead or deck: member names only (a major bulkhead is always a bulkhead). */
-  panelPlane: PanelPlane;
   title: string;
   boundary: BoundaryInput;
   plate: { t_mm: number; edgeCondition: PlateEdgeCondition };

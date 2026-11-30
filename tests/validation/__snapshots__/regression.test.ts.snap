@@ -220,6 +220,362 @@ exports[`Regression snapshots > SG-1 lateral pressure (load path stiffness) 1`] 
 }
 `;
 
+exports[`Regression snapshots > example deck grillage (load path declared) 1`] = `
+{
+  "audits": true,
+  "governing": {
+    "U": 0.4642,
+    "id": "member.flange",
+    "target": "Transverse girder 1",
+  },
+  "ledger_kN": [
+    [
+      "Applied (pressure × area + equipment)",
+      1620,
+    ],
+    [
+      "Applied directly to the transverse stiffeners (pressure strips + equipment)",
+      0,
+    ],
+    [
+      "Applied directly to the longitudinals (pressure strips + equipment)",
+      1296,
+    ],
+    [
+      "Applied directly to the transverse girders (pressure strips + equipment)",
+      0,
+    ],
+    [
+      "Applied directly to the longitudinal girders (pressure strips + equipment)",
+      162,
+    ],
+    [
+      "Longitudinals → transverse stiffeners (net)",
+      469,
+    ],
+    [
+      "Transverse stiffeners → longitudinal girders (net)",
+      232.4,
+    ],
+    [
+      "Longitudinals → transverse girders (net)",
+      591,
+    ],
+    [
+      "Longitudinal girders → transverse girders (net)",
+      197.5,
+    ],
+    [
+      "→ side (x = 0 / x = B) boundaries at the transverse stiffeners ends",
+      236.6,
+    ],
+    [
+      "→ end (y = 0 / y = L) boundaries at the longitudinals ends",
+      236.1,
+    ],
+    [
+      "→ side (x = 0 / x = B) boundaries at the transverse girders ends",
+      788.4,
+    ],
+    [
+      "→ side (x = 0 / x = B) boundaries at the longitudinal girders ends",
+      196.9,
+    ],
+    [
+      "Edge strips direct to side (x = 0 / x = B) boundaries",
+      162,
+    ],
+  ],
+  "mass_kg": 7541,
+  "maxDeflection_mm": 7.052,
+  "memberMaxU": {
+    "Longitudinal 1": 0.1181,
+    "Longitudinal 2": 0.136,
+    "Longitudinal 3": 0.1333,
+    "Longitudinal 4": 0.1136,
+    "Longitudinal 5": 0.1136,
+    "Longitudinal 6": 0.1333,
+    "Longitudinal 7": 0.136,
+    "Longitudinal 8": 0.1181,
+    "Longitudinal girder 1": 0.1959,
+    "Plate panel 600 × 1500 mm": 0.1893,
+    "Transverse girder 1": 0.4642,
+    "Transverse girder 2": 0.4642,
+    "Transverse stiffener 1": 0.2368,
+    "Transverse stiffener 2": 0.3092,
+    "Transverse stiffener 3": 0.2368,
+  },
+  "methodA": {
+    "basis": "declared",
+    "levels": [
+      "stiffener",
+      "girder",
+      "vgirder",
+    ],
+    "rows": [
+      [
+        "Longitudinal 1",
+        0.3233,
+        0.1181,
+      ],
+      [
+        "Longitudinal 2",
+        0.3233,
+        0.136,
+      ],
+      [
+        "Longitudinal 3",
+        0.3233,
+        0.1333,
+      ],
+      [
+        "Longitudinal 4",
+        0.3233,
+        0.1136,
+      ],
+      [
+        "Longitudinal 5",
+        0.3233,
+        0.1136,
+      ],
+      [
+        "Longitudinal 6",
+        0.3233,
+        0.1333,
+      ],
+      [
+        "Longitudinal 7",
+        0.3233,
+        0.136,
+      ],
+      [
+        "Longitudinal 8",
+        0.3233,
+        0.1181,
+      ],
+      [
+        "Transverse stiffener 1",
+        0,
+        0.2368,
+      ],
+      [
+        "Transverse stiffener 2",
+        0,
+        0.3092,
+      ],
+      [
+        "Transverse stiffener 3",
+        0,
+        0.2368,
+      ],
+      [
+        "Transverse girder 1",
+        0.4755,
+        0.4642,
+      ],
+      [
+        "Transverse girder 2",
+        0.4755,
+        0.4642,
+      ],
+      [
+        "Longitudinal girder 1",
+        0.2193,
+        0.1959,
+      ],
+    ],
+  },
+  "status": "PASS",
+  "verdict": "PASS",
+  "warnings": [
+    "EQ-W10",
+    "EQ-W17",
+    "EQ-W18",
+    "EQ-W20",
+    "EQ-W4",
+    "EQ-W5",
+  ],
+}
+`;
+
+exports[`Regression snapshots > example deck grillage (load path stiffness) 1`] = `
+{
+  "audits": true,
+  "governing": {
+    "U": 0.4685,
+    "id": "member.flange",
+    "target": "Transverse girder 1",
+  },
+  "ledger_kN": [
+    [
+      "Applied (pressure × area + equipment)",
+      1620,
+    ],
+    [
+      "Applied directly to the transverse stiffeners (pressure strips + equipment)",
+      0,
+    ],
+    [
+      "Applied directly to the longitudinals (pressure strips + equipment)",
+      1296,
+    ],
+    [
+      "Applied directly to the transverse girders (pressure strips + equipment)",
+      0,
+    ],
+    [
+      "Applied directly to the longitudinal girders (pressure strips + equipment)",
+      162,
+    ],
+    [
+      "Longitudinals → transverse stiffeners (net)",
+      464.8,
+    ],
+    [
+      "Transverse stiffeners → longitudinal girders (net)",
+      236.5,
+    ],
+    [
+      "Longitudinals → transverse girders (net)",
+      595.4,
+    ],
+    [
+      "Longitudinal girders → transverse girders (net)",
+      200.1,
+    ],
+    [
+      "→ side (x = 0 / x = B) boundaries at the transverse stiffeners ends",
+      228.3,
+    ],
+    [
+      "→ end (y = 0 / y = L) boundaries at the longitudinals ends",
+      235.8,
+    ],
+    [
+      "→ side (x = 0 / x = B) boundaries at the transverse girders ends",
+      795.5,
+    ],
+    [
+      "→ side (x = 0 / x = B) boundaries at the longitudinal girders ends",
+      198.4,
+    ],
+    [
+      "Edge strips direct to side (x = 0 / x = B) boundaries",
+      162,
+    ],
+  ],
+  "mass_kg": 7541,
+  "maxDeflection_mm": 7.118,
+  "memberMaxU": {
+    "Longitudinal 1": 0.1235,
+    "Longitudinal 2": 0.1436,
+    "Longitudinal 3": 0.1348,
+    "Longitudinal 4": 0.1136,
+    "Longitudinal 5": 0.1136,
+    "Longitudinal 6": 0.1348,
+    "Longitudinal 7": 0.1436,
+    "Longitudinal 8": 0.1235,
+    "Longitudinal girder 1": 0.1977,
+    "Plate panel 600 × 1500 mm": 0.1893,
+    "Transverse girder 1": 0.4685,
+    "Transverse girder 2": 0.4685,
+    "Transverse stiffener 1": 0.2337,
+    "Transverse stiffener 2": 0.2949,
+    "Transverse stiffener 3": 0.2337,
+  },
+  "methodA": {
+    "basis": "stiffness",
+    "levels": [
+      "stiffener",
+      "transverse",
+      "vgirder",
+      "girder",
+    ],
+    "rows": [
+      [
+        "Longitudinal 1",
+        0.08676,
+        0.1235,
+      ],
+      [
+        "Longitudinal 2",
+        0.08676,
+        0.1436,
+      ],
+      [
+        "Longitudinal 3",
+        0.08676,
+        0.1348,
+      ],
+      [
+        "Longitudinal 4",
+        0.08676,
+        0.1136,
+      ],
+      [
+        "Longitudinal 5",
+        0.08676,
+        0.1136,
+      ],
+      [
+        "Longitudinal 6",
+        0.08676,
+        0.1348,
+      ],
+      [
+        "Longitudinal 7",
+        0.08676,
+        0.1436,
+      ],
+      [
+        "Longitudinal 8",
+        0.08676,
+        0.1235,
+      ],
+      [
+        "Transverse stiffener 1",
+        0.4013,
+        0.2337,
+      ],
+      [
+        "Transverse stiffener 2",
+        0.3605,
+        0.2949,
+      ],
+      [
+        "Transverse stiffener 3",
+        0.4013,
+        0.2337,
+      ],
+      [
+        "Transverse girder 1",
+        0.5518,
+        0.4685,
+      ],
+      [
+        "Transverse girder 2",
+        0.5518,
+        0.4685,
+      ],
+      [
+        "Longitudinal girder 1",
+        0.2532,
+        0.1977,
+      ],
+    ],
+  },
+  "status": "PASS",
+  "verdict": "PASS – OUTSIDE VALIDATED RANGE",
+  "warnings": [
+    "EQ-W10",
+    "EQ-W20",
+    "EQ-W3",
+    "EQ-W4",
+    "EQ-W5",
+  ],
+}
+`;
+
 exports[`Regression snapshots > example major bulkhead (load path declared) 1`] = `
 {
   "audits": true,
@@ -510,6 +866,335 @@ exports[`Regression snapshots > example major bulkhead (load path stiffness) 1`]
     "EQ-W10",
     "EQ-W14",
     "EQ-W4",
+  ],
+}
+`;
+
+exports[`Regression snapshots > example major bulkhead with vertical webs (load path declared) 1`] = `
+{
+  "audits": true,
+  "governing": {
+    "U": 0.5906,
+    "id": "member.flange",
+    "target": "Horizontal girder 2",
+  },
+  "ledger_kN": [
+    [
+      "Applied (p × πR² + equipment)",
+      3848,
+    ],
+    [
+      "Applied directly to the vertical stiffeners (pressure strips + equipment)",
+      3042,
+    ],
+    [
+      "Applied directly to the horizontal girders (pressure strips + equipment)",
+      0,
+    ],
+    [
+      "Applied directly to the vertical girders (pressure strips + equipment)",
+      718.8,
+    ],
+    [
+      "Vertical stiffeners → horizontal girders (net)",
+      2261,
+    ],
+    [
+      "Horizontal girders → vertical girders (net)",
+      472.5,
+    ],
+    [
+      "→ hull at the vertical stiffeners ends",
+      781.5,
+    ],
+    [
+      "→ hull at the horizontal girders ends",
+      1788,
+    ],
+    [
+      "→ hull at the vertical girders ends",
+      1191,
+    ],
+    [
+      "Outer segments direct to the hull",
+      87.24,
+    ],
+  ],
+  "mass_kg": 8048,
+  "maxDeflection_mm": 8.91,
+  "memberMaxU": {
+    "Horizontal girder 1": 0.5906,
+    "Horizontal girder 2": 0.5906,
+    "Plate panel 500 × 2400 mm": 0.305,
+    "Plate panel 500 × 603 mm": 0.2353,
+    "Plate panel 600 × 1348 mm": 0.4381,
+    "Plate panel 600 × 1802 mm": 0.4386,
+    "Plate panel 600 × 2088 mm": 0.4388,
+    "Plate panel 600 × 2248 mm": 0.4389,
+    "Plate panel 600 × 2300 mm": 0.4389,
+    "Plate panel 600 × 2400 mm": 0.439,
+    "Vertical girder 1": 0.3679,
+    "Vertical girder 2": 0.3679,
+    "Vertical stiffener 1": 0.2841,
+    "Vertical stiffener 2": 0.3194,
+    "Vertical stiffener 3": 0.2972,
+    "Vertical stiffener 4": 0.2875,
+    "Vertical stiffener 5": 0.2971,
+    "Vertical stiffener 6": 0.2875,
+    "Vertical stiffener 7": 0.2972,
+    "Vertical stiffener 8": 0.3194,
+    "Vertical stiffener 9": 0.2841,
+  },
+  "methodA": {
+    "basis": "declared",
+    "levels": [
+      "stiffener",
+      "girder",
+      "vgirder",
+    ],
+    "rows": [
+      [
+        "Vertical stiffener 1",
+        0.2029,
+        0.2841,
+      ],
+      [
+        "Vertical stiffener 2",
+        0.2186,
+        0.3194,
+      ],
+      [
+        "Vertical stiffener 3",
+        0.2581,
+        0.2972,
+      ],
+      [
+        "Vertical stiffener 4",
+        0.2752,
+        0.2875,
+      ],
+      [
+        "Vertical stiffener 5",
+        0.2813,
+        0.2971,
+      ],
+      [
+        "Vertical stiffener 6",
+        0.2752,
+        0.2875,
+      ],
+      [
+        "Vertical stiffener 7",
+        0.2581,
+        0.2972,
+      ],
+      [
+        "Vertical stiffener 8",
+        0.2186,
+        0.3194,
+      ],
+      [
+        "Vertical stiffener 9",
+        0.2029,
+        0.2841,
+      ],
+      [
+        "Horizontal girder 1",
+        0.6309,
+        0.5906,
+      ],
+      [
+        "Horizontal girder 2",
+        0.6309,
+        0.5906,
+      ],
+      [
+        "Vertical girder 1",
+        0.3925,
+        0.3679,
+      ],
+      [
+        "Vertical girder 2",
+        0.3925,
+        0.3679,
+      ],
+    ],
+  },
+  "status": "PASS",
+  "verdict": "PASS – OUTSIDE VALIDATED RANGE",
+  "warnings": [
+    "EQ-W10",
+    "EQ-W14",
+    "EQ-W18",
+    "EQ-W20",
+    "EQ-W3",
+    "EQ-W4",
+    "EQ-W5",
+    "EQ-W6",
+  ],
+}
+`;
+
+exports[`Regression snapshots > example major bulkhead with vertical webs (load path stiffness) 1`] = `
+{
+  "audits": true,
+  "governing": {
+    "U": 0.5906,
+    "id": "member.flange",
+    "target": "Horizontal girder 2",
+  },
+  "ledger_kN": [
+    [
+      "Applied (p × πR² + equipment)",
+      3848,
+    ],
+    [
+      "Applied directly to the vertical stiffeners (pressure strips + equipment)",
+      3042,
+    ],
+    [
+      "Applied directly to the horizontal girders (pressure strips + equipment)",
+      0,
+    ],
+    [
+      "Applied directly to the vertical girders (pressure strips + equipment)",
+      718.8,
+    ],
+    [
+      "Vertical stiffeners → horizontal girders (net)",
+      2261,
+    ],
+    [
+      "Horizontal girders → vertical girders (net)",
+      472.5,
+    ],
+    [
+      "→ hull at the vertical stiffeners ends",
+      781.5,
+    ],
+    [
+      "→ hull at the horizontal girders ends",
+      1788,
+    ],
+    [
+      "→ hull at the vertical girders ends",
+      1191,
+    ],
+    [
+      "Outer segments direct to the hull",
+      87.24,
+    ],
+  ],
+  "mass_kg": 8048,
+  "maxDeflection_mm": 8.91,
+  "memberMaxU": {
+    "Horizontal girder 1": 0.5906,
+    "Horizontal girder 2": 0.5906,
+    "Plate panel 500 × 2400 mm": 0.305,
+    "Plate panel 500 × 603 mm": 0.2353,
+    "Plate panel 600 × 1348 mm": 0.4381,
+    "Plate panel 600 × 1802 mm": 0.4386,
+    "Plate panel 600 × 2088 mm": 0.4388,
+    "Plate panel 600 × 2248 mm": 0.4389,
+    "Plate panel 600 × 2300 mm": 0.4389,
+    "Plate panel 600 × 2400 mm": 0.439,
+    "Vertical girder 1": 0.3679,
+    "Vertical girder 2": 0.3679,
+    "Vertical stiffener 1": 0.2841,
+    "Vertical stiffener 2": 0.3194,
+    "Vertical stiffener 3": 0.2972,
+    "Vertical stiffener 4": 0.2875,
+    "Vertical stiffener 5": 0.2971,
+    "Vertical stiffener 6": 0.2875,
+    "Vertical stiffener 7": 0.2972,
+    "Vertical stiffener 8": 0.3194,
+    "Vertical stiffener 9": 0.2841,
+  },
+  "methodA": {
+    "basis": "stiffness",
+    "levels": [
+      "stiffener",
+      "vgirder",
+      "girder",
+    ],
+    "rows": [
+      [
+        "Vertical stiffener 1",
+        0.2029,
+        0.2841,
+      ],
+      [
+        "Vertical stiffener 2",
+        0.2186,
+        0.3194,
+      ],
+      [
+        "Vertical stiffener 3",
+        0.2581,
+        0.2972,
+      ],
+      [
+        "Vertical stiffener 4",
+        0.2752,
+        0.2875,
+      ],
+      [
+        "Vertical stiffener 5",
+        0.2813,
+        0.2971,
+      ],
+      [
+        "Vertical stiffener 6",
+        0.2752,
+        0.2875,
+      ],
+      [
+        "Vertical stiffener 7",
+        0.2581,
+        0.2972,
+      ],
+      [
+        "Vertical stiffener 8",
+        0.2186,
+        0.3194,
+      ],
+      [
+        "Vertical stiffener 9",
+        0.2029,
+        0.2841,
+      ],
+      [
+        "Horizontal girder 1",
+        0.6309,
+        0.5906,
+      ],
+      [
+        "Horizontal girder 2",
+        0.6309,
+        0.5906,
+      ],
+      [
+        "Vertical girder 1",
+        0.3925,
+        0.3679,
+      ],
+      [
+        "Vertical girder 2",
+        0.3925,
+        0.3679,
+      ],
+    ],
+  },
+  "status": "PASS",
+  "verdict": "PASS – OUTSIDE VALIDATED RANGE",
+  "warnings": [
+    "EQ-W10",
+    "EQ-W14",
+    "EQ-W20",
+    "EQ-W3",
+    "EQ-W4",
+    "EQ-W5",
+    "EQ-W6",
   ],
 }
 `;

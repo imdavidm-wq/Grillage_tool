@@ -103,3 +103,26 @@ describe('Major bulkhead with vertical webs crossing the horizontal girders', ()
     expect(r.ledger.some((l) => l.kind === 'transfer' && [l.from, l.to].sort().join() === 'girder,vgirder')).toBe(true);
   });
 });
+
+describe('V-R3 schema v6: migration from v5', () => {
+  const v5 = (inputs: Record<string, unknown>) => JSON.stringify({ format: 'grillage-tool-project', schemaVersion: 5, savedWith: '0.4.0', savedAt: '2026-11-30T00:00:00Z', inputs });
+  it('a v5 minor bulkhead named as a deck becomes a deck; panelPlane is dropped; no vertical girders; same results', async () => {
+    const { parseProject } = await import('../../src/engine/project');
+    const { exampleWithGirder: mk } = await import('../../src/engine/example');
+    const inp = mk();
+    const { vgirders: _drop, ...rest } = inp;
+    const back = parseProject(v5({ ...rest, panelPlane: 'deck' }));
+    expect(back.ok).toBe(true);
+    if (!back.ok) return;
+    expect(back.inputs).toEqual({ ...inp, structureType: 'deck' });
+    expect(runCalculation(back.inputs).governing!.U).toBeCloseTo(runCalculation(inp).governing!.U, 12);
+  });
+  it('a v5 bulkhead stays a minor bulkhead', async () => {
+    const { parseProject } = await import('../../src/engine/project');
+    const { exampleInputs: mk } = await import('../../src/engine/example');
+    const inp = mk();
+    const { vgirders: _drop, ...rest } = inp;
+    const back = parseProject(v5({ ...rest, panelPlane: 'bulkhead' }));
+    expect(back.ok && back.inputs).toEqual(inp);
+  });
+});
