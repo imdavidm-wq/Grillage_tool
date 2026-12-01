@@ -337,6 +337,17 @@ labelled "comparison only, not conservative" with the R4 wording. AUD-07 (Σ η 
 (C₁ ≠ C₂, informational) run with it. Verification B10, V-E2, V-E3 and V-K5 (second-order convergence of
 the discrete grid to the H = 0 orthotropic series; R-007).
 
+**Method C, the tributary-area hand check (added 2026-12-01 at the engineering lead's request).**
+Shown beside Methods A and B so a user can reproduce it on a calculation pad; never the verdict.
+
+| ID | Idealisation / equation | Cat. | Notes |
+|---|---|---|---|
+| P-27 | Each member on its own, in the Method A level order; its internal supports are the crossings with members of a higher level (rigid). Every span between supports is simply supported (no continuity); a member with no intermediate support keeps its own end condition | IDL | Decided 2026-12-01: "between its supports" rather than full length. Members of the joint primary level (P-26) do not support each other |
+| EQ-28 | w = p·b̄ + ΣR/L: own strip pressure plus the reactions of the supported members spread uniformly over the span, i.e. the pressure on the area the member supports. Spans solved by the Roark 7th Table 8.1 closed forms (beam1d) | IDL (DER for the spreading) | Spreading the received reactions (rather than p × half-way width) keeps equilibrium exact and avoids recounting the outboard strips; the two are equal for regular layouts. **AUD-10**: applied = Σ boundary reactions + outboard strips |
+
+`src/engine/methodC.ts`; table "Methods C, A and B" in the Load path tab and report §5b; example
+"Method check" where all three coincide (R-010).
+
 **Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
 and the η comparison remain Stage 4.
 

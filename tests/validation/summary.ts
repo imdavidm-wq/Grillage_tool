@@ -18,6 +18,7 @@ export function summary(r: CalcResult) {
       basis: r.comparison.orderBasis,
       rows: r.comparison.rows.map((x) => [x.member, sig(x.UA), sig(x.UB)]),
     },
+    methodsCAB: r.methods?.rows.map((x) => [x.member, sig(x.UC), sig(x.UA), sig(x.UB)]),
     ledger_kN: r.ledger.map((l) => [l.label, sig(l.value_N / 1000)]),
     warnings: [...new Set(r.warnings.map((w) => w.id))].sort(),
     audits: r.audits.every((a) => a.pass),

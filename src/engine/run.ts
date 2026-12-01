@@ -26,6 +26,7 @@ import { solveGrid, scanRoots, GridError, type GridMember, type GridMemberResult
 import { buildLayout, stripF, GeometryError, planPoint, FAMILIES, isPrimary, type Family, type Layout, type MemberLine } from './geometry';
 import { rankFamilies, type FamilyRank } from './hierarchy';
 import { etaEstimate, type EtaResult } from './eta';
+import { methodC, type MethodCMember } from './methodC';
 
 export const ENGINE_VERSION = '0.4.0';
 
@@ -102,6 +103,21 @@ export interface PlateGroup {
   result: PlateResult;
 }
 
+/** One member under the three load-path methods (feedback round 2): C = tributary-area hand check
+ *  (P-27), A = series on rigid supports, B = coupled grid (the verdict). */
+export interface MethodRow {
+  member: string;
+  family: Family;
+  UA: number;
+  UB: number;
+  UC: number;
+  checkC: string;
+  /** Method C span lengths, mm. */
+  spansC: number[];
+  /** Method C: reactions received from the members it supports, N. */
+  receivedC_N: number;
+}
+
 export interface ComparisonRow {
   member: string;
   UA: number;
@@ -154,6 +170,8 @@ export interface CalcResult {
     orderBasis: 'stiffness' | 'declared';
     ranking: FamilyRank[];
   } | null;
+  /** Methods A, B and C side by side, per member; null when the inputs are in error. */
+  methods: { rows: MethodRow[]; applied_N: number; cToBoundary_N: number; edge_N: number } | null;
   /** Method B grid: plan position and deflection (mm, + in the pressure direction) of every node. */
   grid: { nodes: { x: number; y: number; fixed: boolean }[]; w: number[] } | null;
   ledger: LedgerEntry[];
@@ -204,6 +222,7 @@ export function runCalculation(inputs: ProjectInputs, opts: RunOptions = {}): Ca
     mass: { plate_kg: NaN, stiffeners_kg: NaN, transverses_kg: NaN, girders_kg: NaN, vgirders_kg: NaN, total_kg: NaN, perArea_kg_m2: NaN },
     sensitivity: null,
     comparison: null,
+    methods: null,
     grid: null,
     ledger: [],
     groups: [],
@@ -482,6 +501,7 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
     mass,
     sensitivity: auditsOk ? part.sensitivity : null,
     comparison: part.comparison,
+    methods: part.methods,
     grid: part.grid,
     ledger: part.ledger,
     groups: rb.groups,
@@ -513,6 +533,7 @@ interface Part {
   warnings: Warning[];
   sensitivity: CalcResult['sensitivity'];
   comparison: CalcResult['comparison'];
+  methods: CalcResult['methods'];
   grid: CalcResult['grid'];
   ledger: CalcResult['ledger'];
 }
@@ -728,6 +749,50 @@ function stressSteps(prefix: string, sec: SectionProps, M: number, Vabs: number,
 }
 
 // ---- One level (stiffeners only; closed form, each stiffener on its own span) -----------------
+/** Method C (P-27) for every member, with its checks on each simple span; audit AUD-10 (closure). */
+function runMethodC(
+  ctx: Ctx,
+  groups: Family[][],
+  supporters: (m: MemberLine) => number[],
+  secOf: (m: MemberLine) => SectionProps,
+  endOf: (m: MemberLine) => EndCondition,
+  audits: AuditResult[],
+): { byId: Map<number, MethodCMember & { UC: number; checkC: string }>; toBoundary: number } {
+  const M = ctx.layout.members;
+  const E = ctx.inputs.material.E_MPa;
+  const ratio = ctx.inputs.criteria.memberDeflectionRatio;
+  const res = methodC({
+    M,
+    groups,
+    supporters,
+    at: (m, o) => o.pos - m.s0,
+    ownLoads: (m) => ctx.ownLoads(m).loads,
+    EI: (m) => E * secOf(m).I,
+    end: endOf,
+  });
+  const byId = new Map<number, MethodCMember & { UC: number; checkC: string }>();
+  let toBoundary = 0;
+  for (const m of M) {
+    const c = res.get(m.id)!;
+    toBoundary += c.toBoundary_N;
+    let UC = 0;
+    let checkC = '';
+    for (const sp of c.spans) {
+      const L = sp.s1 - sp.s0;
+      for (const ck of ctx.memberChecks(m.name, secOf(m), { ...sp.sol, supportS: [0, L] }, { value: sp.sol.vmax.value, limit: L / ratio }).list)
+        if (ck.U > UC) {
+          UC = ck.U;
+          checkC = ck.title;
+        }
+    }
+    byId.set(m.id, { ...c, UC, checkC });
+  }
+  const applied = appliedTotal(ctx.inputs, ctx.p, ctx.layout.area);
+  const r = applied > 0 ? Math.abs(applied - (toBoundary + ctx.edgeLoad)) / applied : 0;
+  audits.push({ id: 'AUD-10', title: 'Method C (tributary-area hand check): applied = Σ boundary reactions + outboard strips', residual: r, tolerance: AUDIT_TOL, pass: r <= AUDIT_TOL });
+  return { byId, toBoundary };
+}
+
 function oneLevel(ctx: Ctx): Part {
   const { inputs, rb, layout, ownLoads, memberChecks, sideSign, p } = ctx;
   const { plate, material: mat, stiffeners: st, criteria: cr } = inputs;
@@ -818,6 +883,15 @@ function oneLevel(ctx: Ctx): Part {
     for (const c of memberChecks(m.name, sec2, { ...sol2, supportS: [0, L] }, { value: sol2.vmax.value, limit: L / cr.memberDeflectionRatio }).list) if (!gov || c.U > gov.U) gov = c;
   }
   const ends = members.reduce((a, m) => a + m.sol.RA * m.stiffeners.length, 0);
+  // Methods A, B and C coincide for one family on its end supports; C is still solved on its own.
+  const resOf = (sl: MemberLine) => members.find((mm) => mm.stiffeners.includes(sl.k))!;
+  const C = runMethodC(ctx, [['stiffener']], () => [], (sl) => resOf(sl).section, () => st.endCondition, audits);
+  const methodRows: MethodRow[] = members.map((m) => {
+    const U = memberMaxU(checks, m.name);
+    const cs = S.filter((sl) => m.stiffeners.includes(sl.k)).map((sl) => C.byId.get(sl.id)!);
+    const worst = cs.reduce((a, b) => (b.UC > a.UC ? b : a));
+    return { member: m.name, family: 'stiffener', UA: U, UB: U, UC: worst.UC, checkC: worst.checkC, spansC: worst.spans.map((sp) => sp.s1 - sp.s0), receivedC_N: 0 };
+  });
   return {
     members,
     checks,
@@ -825,6 +899,7 @@ function oneLevel(ctx: Ctx): Part {
     warnings,
     sensitivity: { title: 'Member checks repeated with b_e = s/2 (Clarkson, Faulkner PDF p. 14)', governing: gov },
     comparison: null,
+    methods: { rows: methodRows, applied_N: applied, cToBoundary_N: C.toBoundary, edge_N: ctx.edgeLoad },
     grid: null,
     ledger: [
       { label: words.applied, value_N: applied, kind: 'applied' },
@@ -1057,6 +1132,9 @@ function multiLevel(ctx: Ctx): Part {
     const gms = M.filter((mm) => grp.includes(mm.family));
     for (const [id, a] of solveGroupA(gms, (m) => [...own[m.id]!.loads, ...recv[m.id]!], EIof)) A[id] = a;
   }
+
+  // ---- Method C: tributary-area hand check (P-27) ------------------------------------------
+  const C = runMethodC(ctx, groups, supporters, (m) => sections[m.id]!.sec, (m) => fam(m).end, audits);
 
   // ---- Method B: coupled grid -------------------------------------------------------------
   const nodes: GridNode[] = [];
@@ -1359,6 +1437,32 @@ function multiLevel(ctx: Ctx): Part {
     }),
   );
 
+  // ---- Record: Method C, governing member of each family (hand-checkable) ------------------
+  const gc = rb.group('C', 'Method C (tributary-area hand check, P-27): each member simply supported between its supports, loaded by the area it supports');
+  gc.steps.push({
+    id: 'C.rule',
+    title: 'Load on a member',
+    category: 'IDL',
+    ref: 'EQ-28',
+    symbolic: 'w = p\\,\\bar{b} + \\frac{\\Sigma R}{L}',
+    note: 'Own strip pressure p·b̄ (members the plating spans to), plus the reactions of the members it supports spread uniformly over its span: the pressure on the area it supports. Spans between supports are simply supported (no continuity); a member with no intermediate support keeps its own end condition. Comparison only: the verdict uses Method B.',
+  });
+  for (const f of fams) {
+    const ms = M.filter((m) => m.family === f);
+    const g = ms.reduce((a, m) => (C.byId.get(m.id)!.UC > C.byId.get(a.id)!.UC ? m : a));
+    const c = C.byId.get(g.id)!;
+    const sp = c.spans.reduce((a, x) => (Math.abs(x.sol.Mmax.value) > Math.abs(a.sol.Mmax.value) ? x : a));
+    gc.steps.push({
+      id: `C.${g.id}`,
+      title: `${g.name}: ${c.spans.length} span${c.spans.length > 1 ? 's' : ''} (${c.spans.map((x) => (x.s1 - x.s0).toFixed(0)).join(', ')} mm); governing span ${(sp.s1 - sp.s0).toFixed(0)} mm, ${sp.end === 'SS' ? 'simply supported' : 'fixed ends'}`,
+      category: 'NUM',
+      ref: 'EQ-28',
+      note: `${c.received_N ? `Receives ${fmtN(c.received_N)} N from the members it supports, spread as w = ${fmtN(c.wReceived)} N/mm over ${g.span.toFixed(0)} mm. ` : ''}Governing check ${c.checkC}, U = ${c.UC.toFixed(3)}.`,
+      result: { value: sp.sol.Mmax.value, unit: 'N mm' },
+    });
+    gc.steps.push(...beamSteps(sp.sol, `C.${g.id}.b`));
+  }
+
   // ---- Sensitivity b_e = s/2 for the members the plating spans to (Method B forces held) ----
   let gov: CheckResult | null = null;
   for (const m of M.filter((mm) => mm.strip && !isPrimary(mm.family))) {
@@ -1426,6 +1530,16 @@ function multiLevel(ctx: Ctx): Part {
     audits,
     warnings,
     sensitivity: gov ? { title: `Checks of the members the plating spans to repeated with b_e = b/2 (Clarkson), Method B forces held, deflection scaled by I`, governing: gov } : null,
+    methods: {
+      rows: M.map((m) => {
+        const c = C.byId.get(m.id)!;
+        const row = rowsCmp[m.id]!;
+        return { member: m.name, family: m.family, UA: row.UA, UB: row.UB, UC: c.UC, checkC: c.checkC, spansC: c.spans.map((sp) => sp.s1 - sp.s0), receivedC_N: c.received_N };
+      }),
+      applied_N: applied,
+      cToBoundary_N: C.toBoundary,
+      edge_N: ctx.edgeLoad,
+    },
     comparison: {
       rows: rowsCmp,
       girderLoads: girderLoadCmp,

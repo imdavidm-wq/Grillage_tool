@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ProjectInputs } from '../engine/types';
 import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
 import { validateInputs } from '../engine/validate';
-import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs, exampleParsanejadSG1 } from '../engine/example';
+import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs, exampleParsanejadSG1, exampleMethodCheck } from '../engine/example';
 import { serialiseProject, parseProject, type Baseline } from '../engine/project';
 import { fmt } from '../engine/record';
 import { reportBody, REPORT_CSS, methodAOrder } from '../report/report';
@@ -25,6 +25,7 @@ const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Major bulkhead with vertical webs', exampleMajorBulkheadWebs],
   ['Deck grillage', exampleDeckGrillage],
   ['SG-1 test grillage (Parsanejad 1972)', exampleParsanejadSG1],
+  ['Method check: simple panel (A = B = C)', exampleMethodCheck],
 ];
 
 /** Pause after the last edit before recalculating, so half-typed numbers do not flash errors. */
@@ -301,7 +302,7 @@ function LoadPath({ r }: { r: CalcResult }) {
       </div>
       {r.comparison && (
         <div class="kv">
-          <b>Method A (series, rigid supports) vs Method B (coupled) <Info id="methodAB" /></b>
+          <b>Method A order and supports <Info id="methodAB" /></b>
           <span>
             Method A order ({r.comparison.orderBasis === 'stiffness' ? 'by stiffness' : 'by member type'}): {methodAOrder(r.comparison.groups, r.layout!.names)} → boundary
           </span>
@@ -313,15 +314,6 @@ function LoadPath({ r }: { r: CalcResult }) {
               {g.girder} load from stiffeners: A {fmt(g.A / 1000, 4)} kN · B {fmt(g.B / 1000, 4)} kN{g.A !== 0 ? ` (${fmt(g.B / g.A, 3)}×)` : ""}
             </span>
           ))}
-          <span class="muted">Max utilisation A → B:</span>
-          {r.comparison.rows
-            .filter((row) => row.member.startsWith('Girder') || Math.abs(row.UB - row.UA) > 0.005)
-            .slice(0, 8)
-            .map((row) => (
-              <span key={row.member}>
-                {row.member}: {fmt(row.UA, 3)} → <b>{fmt(row.UB, 3)}</b>
-              </span>
-            ))}
           {r.comparison.eta && (
             <>
               <span class="muted">
@@ -337,6 +329,56 @@ function LoadPath({ r }: { r: CalcResult }) {
           <span class="muted">Verdict uses Method B. Girder/stiffener deflection ratio {fmt(r.comparison.supportFlexibility, 2)}.</span>
         </div>
       )}
+      {r.methods && <MethodsTable r={r} />}
+    </div>
+  );
+}
+
+/** Methods C, A and B side by side (feedback round 2). */
+function MethodsTable({ r }: { r: CalcResult }) {
+  const m = r.methods!;
+  const closes = r.audits.find((a) => a.id === 'AUD-10')?.pass;
+  const diff = (a: number, b: number) => (b > 0 ? `${a >= b ? '+' : '−'}${fmt(Math.abs(100 * (a / b - 1)), 2)} %` : '—');
+  return (
+    <div style={{ gridColumn: '1 / -1' }} data-learn="methods">
+      <b>
+        Maximum utilisation by method <Info id="methodAB" />
+      </b>
+      <div class="hint">
+        <b>C</b> hand check: each member alone, simply supported between its supports, loaded by the area it supports <Info id="methodC" /> · <b>A</b> series:
+        continuous members on rigid supports, level by level · <b>B</b> coupled grid: everything deflects together (the verdict). On a simple panel all three agree;
+        where they differ, the difference is what continuity and support flexibility are worth.
+      </div>
+      <table class="ledger">
+        <thead>
+          <tr>
+            <th>Member</th>
+            <th>C hand check</th>
+            <th>A series</th>
+            <th>B coupled (verdict)</th>
+            <th>C vs B</th>
+            <th>C spans (mm)</th>
+          </tr>
+        </thead>
+        <tbody>
+          {m.rows.map((row) => (
+            <tr key={row.member}>
+              <td>{row.member}</td>
+              <td class="num">{fmt(row.UC, 3)}</td>
+              <td class="num">{fmt(row.UA, 3)}</td>
+              <td class="num">
+                <b>{fmt(row.UB, 3)}</b>
+              </td>
+              <td class="num">{diff(row.UC, row.UB)}</td>
+              <td class="muted">{row.spansC.map((x) => Math.round(x)).join(' + ')}</td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+      <div class="hint">
+        Method C closure: boundary reactions {fmt(m.cToBoundary_N / 1000, 4)} kN + outboard strips {fmt(m.edge_N / 1000, 4)} kN = applied {fmt(m.applied_N / 1000, 4)} kN{' '}
+        {closes ? '✔ (AUD-10)' : '✘ (AUD-10 fails)'}.
+      </div>
     </div>
   );
 }

@@ -125,9 +125,16 @@ export const LEARN: Record<string, LearnEntry> = {
     physics:
       'A structural answer that does not balance its own loads is wrong regardless of how it looks. If any audit fails the tool refuses to give PASS or FAIL. Audits prove the equations were solved correctly; they do not prove the idealisation suits your real structure.',
   },
+  methodC: {
+    title: 'Method C: the hand check',
+    what: 'Each member alone, simply supported between its supports, loaded by the plating area it supports.',
+    physics:
+      'This is what you would do on a calculation pad: a stiffener carries pressure × spacing over its span between girders, w = p·s, M = wL²/8, R = wL/2; a girder carries the pressure on the area it holds up, spread along it. It ignores continuity (no hogging over supports) and assumes the supports do not move. On a simple panel it must agree with A and B; where it does not, the difference shows what continuity and support flexibility are worth. Not for design.',
+    read: ROARK_BEAM,
+  },
   methodAB: {
-    title: 'Method A vs Method B',
-    what: 'Two ways of solving the same grillage: in series on rigid supports (A), and as one coupled grid (B).',
+    title: 'Methods A, B and C',
+    what: 'Three ways of solving the same grillage: the hand check (C), in series on rigid supports (A), and as one coupled grid (B, the verdict).',
     physics:
       'Method A is the hand-checkable model: each member sits on rigid supports at the stiffer members it crosses. Method B lets every member deflect together, so load is shared according to stiffness. Big differences tell you the supports are flexible and the series model is not representative; the verdict always uses B.',
     read: UDOEYO,
@@ -329,6 +336,7 @@ export const LEARN: Record<string, LearnEntry> = {
   'AUD-05': { title: 'Compatibility (AUD-05)', what: 'Deflections at each crossing recomputed independently by closed form match the grid.', physics: 'Members that are joined must deflect together; a second, independent method confirms it.' },
   'AUD-06': { title: 'Solver residual (AUD-06)', what: 'How exactly the stiffness equations were solved.', physics: 'A numerical health check; ill-conditioned models show up here.' },
   'AUD-07': { title: 'η sums to one (AUD-07)', what: 'The two η fractions add up to the whole pressure.', physics: 'A bookkeeping check on the hand estimate: no pressure lost or invented.' },
+  'AUD-10': { title: 'Method C closes (AUD-10)', what: 'In the hand check, the reactions at the boundary plus the outboard strips equal the applied load.', physics: 'Each member passes its load to exactly one supporter, so nothing is lost or counted twice — the same check you would do at the bottom of a hand calculation.' },
   'AUD-08': { title: 'Finite results (AUD-08)', what: 'No NaN or infinite numbers.', physics: 'Catches degenerate inputs that slipped through.' },
   'AUD-09': { title: 'Section datum check (AUD-09)', what: 'I about the neutral axis is the same whatever reference line it is computed from.', physics: 'Guards the parallel-axis bookkeeping in the section properties.' },
 };

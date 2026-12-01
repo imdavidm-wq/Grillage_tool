@@ -184,3 +184,13 @@ export function exampleParsanejadSG1(): ProjectInputs {
 }
 
 const IN_MM = 25.4;
+
+/** Invented "method check" panel (Method C, feedback round 2): one family of simply supported
+ *  stiffeners under uniform pressure only, so Methods C, A and B must give identical answers. Add a
+ *  girder to see them separate. */
+export function exampleMethodCheck(): ProjectInputs {
+  const e = exampleInputs();
+  e.title = 'Method check: simple stiffened panel (invented data)';
+  e.memberLoads = [];
+  return e;
+}

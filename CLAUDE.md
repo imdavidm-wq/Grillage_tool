@@ -42,7 +42,9 @@ older, superseded draft, kept for context only.
   ±10 % sensitivity, baseline stored in the project file; schema v7;
   `src/engine/quick.ts`; R-008); awaiting review. SG-1 (Parsanejad 1972) is an app example and is
   validated against thesis Fig. 20 (R-009; scanned pages read by rendering
-  them to images). Next: Stage 6 (design search), or the backlog in
+  them to images). **Method C** (tributary-area hand check, P-27/EQ-28,
+  `src/engine/methodC.ts`) shown beside A and B with a "Method check"
+  example (R-010). Next: Stage 6 (design search), or the backlog in
   `docs/ideas_backlog.md`.
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).
   Repository: https://github.com/imdavidm-wq/Grillage_tool (public hosting

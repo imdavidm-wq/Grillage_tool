@@ -33,6 +33,7 @@ export const EQ_REGISTER: Record<string, string> = {
   'EQ-26': 'Equipment footprint on plating spread as pressure over the footprint and routed by tributary strips (idealisation).',
   'EQ-20': 'Rankine–Grashof two-family split η_i = K_i/ΣK, K = EI/(C s L⁴), C = 5/384 (SS) or 1/384 (fixed), Roark 7th Table 8.1 cases 2e/2d, printed p. 193 (derived; comparison only, never the acceptance basis, not conservative: about 20–27% low on the central moment relative to a torsion-free point-connected grid, 04 R4).',
   'EQ-27': 'Method A order by stiffness: family stiffness k = c·EI/L³ of its longest member, c = 48 (SS) or 192 (fixed), derived from the mid-span point-load deflections PL³/48EI and PL³/192EI (point-load cases of Roark 7th Table 8.1, EQ-17, printed p. 190); the softer family is supported by the stiffer (P-24, idealisation).',
+  'EQ-28': 'Method C load: w = p·b̄ + ΣR/L (own strip pressure plus the reactions of the supported members spread over the span = pressure on the area supported); each span simply supported between its supports, Roark 7th Table 8.1 closed forms (idealisation; hand check, comparison only).',
   'EQ-30': 'Chord of a straight member crossing a circle, c = 2√(R² − d²) (derived, Pythagoras).',
   'EQ-31': 'Area of the circle between two parallel lines, A = F(d₂) − F(d₁), F(d) = d√(R² − d²) + R² arcsin(d/R) (derived, ∫ c(d) dd).',
   'EQ-32': 'Member segments from line–line and line–circle intersections (derived geometry).',
@@ -255,6 +256,8 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
           ],
     );
   if (inp.transverses && inp.plateSpansTo === 'auto') extra.push(['P-23', 'Plating spans to the closer-spaced family (the short side of the plate bay); a tie goes to the stiffeners.']);
+  if (r.methods)
+    extra.push(['P-27', 'Method C (comparison only): each member simply supported between its supports (crossings with members of a higher Method A level), loaded by its own strip plus the reactions of the members it supports spread over its span. No continuity, rigid supports.']);
   if (inp.girders && inp.vgirders)
     extra.push(['P-26', 'Horizontal and vertical girders cross at the same level: Method A solves them together as one grid on the boundary, with the loads received from the level below; lower levels sit on rigid supports. Crossings between girders are continuous.']);
   if (inp.structureType === 'deck' && inp.transverses)
@@ -343,6 +346,15 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
       h.push(`<tr><td>${escapeHtml(row.member)}</td><td>${fmt(row.UA, 3)}</td><td>${escapeHtml(row.checkA)}</td><td>${fmt(row.UB, 3)}</td><td>${escapeHtml(row.checkB)}</td></tr>`);
     h.push(`</table><p class="small">Largest girder deflection at a stiffener ÷ that stiffener's own span deflection: ${fmt(r.comparison.supportFlexibility, 3)} (EQ-W4).</p>`);
   }
+  if (r.methods) {
+    h.push(
+      '<h3>Methods C, A and B</h3><p class="small">C, tributary-area hand check (P-27, EQ-28): each member alone, simply supported between its supports, loaded by the area it supports — no continuity, rigid supports. A: continuous members on rigid supports, level by level (P-07). B: all members coupled in one grid, the verdict. On a one-family panel the three coincide; differences show the effect of continuity and support flexibility. C is not a design method.</p>',
+    );
+    h.push('<table class="grid"><tr><th>Member</th><th>Max U, C</th><th>Max U, A</th><th>Max U, B (verdict)</th><th>C spans (mm)</th><th>C governing check</th></tr>');
+    for (const row of r.methods.rows)
+      h.push(`<tr><td>${escapeHtml(row.member)}</td><td>${fmt(row.UC, 3)}</td><td>${fmt(row.UA, 3)}</td><td>${fmt(row.UB, 3)}</td><td>${row.spansC.map((x) => fmt(x, 4)).join(' + ')}</td><td>${escapeHtml(row.checkC)}</td></tr>`);
+    h.push(`</table><p class="small">Method C closure: Σ boundary reactions ${fmt(r.methods.cToBoundary_N / 1000, 5)} kN + outboard strips ${fmt(r.methods.edge_N / 1000, 5)} kN = applied ${fmt(r.methods.applied_N / 1000, 5)} kN (AUD-10).</p>`);
+  }
   if (r.members.length > 1) {
     h.push('<h3>All members</h3><table class="grid"><tr><th>Member</th><th>b_e (mm)</th><th>I (mm⁴)</th><th>M<sub>max</sub> / M<sub>min</sub> (kN·m)</th><th>|V|<sub>max</sub> (kN)</th><th>Deflection (mm)</th><th>Basis</th></tr>');
     for (const m of r.members)
@@ -378,6 +390,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   for (const ck of r.checks) ck.ref.split('/').forEach((x) => used.add(x.startsWith('EQ') ? x : `EQ-${x}`));
   if (r.comparison?.orderBasis === 'stiffness') used.add('EQ-27');
   if (r.comparison?.eta) used.add('EQ-20');
+  if (r.methods) used.add('EQ-28');
   h.push('<h2>8 Equation register extract</h2><table class="grid">');
   for (const id of [...used].sort()) if (EQ_REGISTER[id]) h.push(`<tr><th>${id}</th><td>${escapeHtml(EQ_REGISTER[id]!)}</td></tr>`);
   h.push('</table><p class="small">Full register: docs/proposal/02_calculation_basis.md.</p>');
