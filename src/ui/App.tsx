@@ -2,10 +2,10 @@ import { useEffect, useMemo, useState } from 'preact/hooks';
 import type { ProjectInputs } from '../engine/types';
 import { runCalculation, type CalcResult, ENGINE_VERSION } from '../engine/run';
 import { validateInputs } from '../engine/validate';
-import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs } from '../engine/example';
+import { exampleInputs, exampleWithGirder, exampleMajorBulkhead, exampleMajorBulkheadThreeLevel, exampleDeckGrillage, exampleMajorBulkheadWebs, exampleParsanejadSG1 } from '../engine/example';
 import { serialiseProject, parseProject, type Baseline } from '../engine/project';
 import { fmt } from '../engine/record';
-import { reportBody, reportDocument, REPORT_CSS, methodAOrder } from '../report/report';
+import { reportBody, REPORT_CSS, methodAOrder } from '../report/report';
 import { InputRail } from './InputRail';
 import { exportWord } from './exportWord';
 import { ExploreView, baselineSummary } from './ExploreView';
@@ -24,6 +24,7 @@ const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Major bulkhead, three levels', exampleMajorBulkheadThreeLevel],
   ['Major bulkhead with vertical webs', exampleMajorBulkheadWebs],
   ['Deck grillage', exampleDeckGrillage],
+  ['SG-1 test grillage (Parsanejad 1972)', exampleParsanejadSG1],
 ];
 
 /** Pause after the last edit before recalculating, so half-typed numbers do not flash errors. */
@@ -122,9 +123,6 @@ export function App() {
           data-learn="export.word"
         >
           Export Word
-        </button>
-        <button onClick={() => download(`${safeName(inp.title)}_report.html`, reportDocument(r), 'text/html')} disabled={stale} title={stale ? 'Run the calculation first' : 'Calculation report as a standalone web page'}>
-          HTML
         </button>
         <button onClick={() => { setTab('report'); setTimeout(() => window.print(), 50); }} disabled={stale}>Print / PDF</button>
         <label class="autorun" title="Show (i) explanations next to inputs, results and warnings">

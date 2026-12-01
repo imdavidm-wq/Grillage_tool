@@ -55,10 +55,47 @@ describe('Load path by stiffness (P-24) on SG-1', () => {
   });
 });
 
-describe('Comparison with the thesis results', () => {
-  // The thesis gives lateral load-deflection curves (Fig. 20) only with axial compression present
-  // (p/σy ≥ 0.10), as scanned figures. The initial (elastic) slope of the p/σy = 0.10 curve is the
-  // nearest comparison for this linear, lateral-only tool. TO CONFIRM: read Fig. 20 and Table 1
-  // (PDF p. 76) from the scan, then fix the section dimensions in cases/sg1.ts.
-  it.todo('mid-span deflection of an inner longitudinal vs the initial slope of Fig. 20 (wide tolerance)');
+describe('Comparison with the thesis, Fig. 20 (VAL; R-009)', () => {
+  // Fig. 20 (printed p. 80, PDF p. 93), read from the rendered scan: below the first plastic hinge the
+  // curves for p/σyp = 0.10, 0.45, 0.60 share one line from the origin to the hinge in the inner
+  // transverse at Δ̄ ≈ 0.175, q̄ = 4.45 (q̄ = 4.45 is also stated in the text, printed p. 39).
+  // Non-dimensional (nomenclature, printed pp. 58–61, PDF pp. 71–74): Δ̄ = Δ/r, q̄ = q·b·r/(σ0·A)·10³,
+  // A and r of the whole longitudinal beam (24 in plating + T), σ0 = σ_y or σ_cr.
+  // The tool is linear and lateral-only; the thesis curves carry axial compression, plate
+  // post-buckling and residual stress, so agreement within the bands below is all that is claimed.
+  const IN3 = IN ** 3;
+  const e = sg1();
+  e.stiffeners.effectiveBreadth = { method: 'full' }; // plating fully effective before buckling
+  e.transverses!.effectiveBreadth = { method: 'user', user_mm: 30 * 0.315 * IN }; // a_e = 30t, Table 1
+  const q = 0.1;
+  e.pressure = { value: q, unit: 'MPa', side: 'plate' };
+  const r = runCalculation(e);
+  const L2 = r.layout!.stiffeners[1]!; // inner longitudinal
+  const lon = r.members.find((m) => m.name === L2.name)!;
+  const T2 = r.layout!.transverses[1]!; // inner transverse
+  const tr = r.members.find((m) => m.name === T2.name)!;
+  const MT = Math.max(Math.abs(tr.sol.Mmax.value), Math.abs(tr.sol.Mmin.value));
+  // Plastic modulus of the transverse with a_e = 30t plating (derived by hand, PNA in the web):
+  // areas plate 2.977, web 3.528, flange 3.600 in²; Z_p = 42.36 in³.
+  const Mp = 255.1 * 42.36 * IN3;
+  const qHinge = (q * Mp) / MT;
+  const b = 24 * IN;
+  const A = lon.section.A;
+  const rg = Math.sqrt(lon.section.I / A);
+  const dbarHinge = (lon.sol.v(L2.span / 2) * (qHinge / q)) / rg;
+  it('longitudinal beam properties: A = 10.886 in², r = 2.443 in (hand check)', () => {
+    expect(A / IN ** 2).toBeCloseTo(10.886, 2);
+    expect(rg / IN).toBeCloseTo(2.443, 2);
+  });
+  it('deflection at the first hinge, independent of σ0: Δ̄ = 0.162 vs 0.175 read from Fig. 20 (−7 %; band ±15 %)', () => {
+    expect(dbarHinge).toBeCloseTo(0.162, 2);
+    expect(Math.abs(dbarHinge / 0.175 - 1)).toBeLessThan(0.15);
+  });
+  it('σ0 is σ_cr for SG-1 (large b/t): q̄ at the hinge 5.08 vs 4.45 (+14 %), whereas σ_y would give 2.48 (−44 %)', () => {
+    const sigCr = (4 * Math.PI ** 2 * 200_000) / (12 * (1 - 0.3 ** 2)) / 76.2 ** 2;
+    const qbar = (s0: number) => ((qHinge * b * rg) / (s0 * A)) * 1e3;
+    expect(qbar(sigCr)).toBeCloseTo(5.08, 1);
+    expect(qbar(255.1)).toBeCloseTo(2.48, 1);
+    expect(Math.abs(qbar(sigCr) / 4.45 - 1)).toBeLessThan(0.25);
+  });
 });

@@ -138,3 +138,49 @@ export function exampleMajorBulkheadWebs(): ProjectInputs {
   e.vgirders = { positions_mm: [-1800, 1800], endCondition: 'SS', section: { type: 'T', hw_mm: 600, tw_mm: 15, bf_mm: 250, tf_mm: 25 }, effectiveBreadth: { method: 'faulkner' } };
   return e;
 }
+
+/** Published academic specimen (not vessel data): Sample Grillage 1 of S. Parsanejad, "Ultimate
+ *  strength analysis of plate grillage under combined loads using a grid model", PhD dissertation,
+ *  Lehigh University, 1972 (microfilm 1973); local copy in references/validation/ (not committed).
+ *  Geometry from Fig. 19 (printed p. 79, PDF p. 92): 240 in × 120 in, four T longitudinals at 24 in,
+ *  four T transverses at 48 in, all edges simply supported, pressure on the plated side.
+ *  Table 1 (printed p. 63, PDF p. 76, read from the rendered scan 2026-12-01): t = 0.315 in;
+ *  longitudinal web 5.88 × 0.28 in, flange 3.00 × 0.56 in; transverse web 9.80 × 0.36 in, flange
+ *  5.00 × 0.72 in; σ_yp = 37.0 ksi (255.1 MPa). E is not stated in the thesis: 200 000 MPa assumed.
+ *  The thesis loads to collapse with axial compression; here lateral pressure only, at the 48 kPa of
+ *  the engineering lead's first run. Acceptance factors are the usual placeholders. */
+export function exampleParsanejadSG1(): ProjectInputs {
+  return {
+    // A ship bottom grillage (thesis Fig. 1): deck-type panel (longitudinals, transverses).
+    structureType: 'deck',
+    title: 'SG-1, Parsanejad (1972) Lehigh test grillage, lateral pressure only',
+    boundary: { shape: 'rectangle', width_mm: 120 * IN_MM, span_mm: 240 * IN_MM },
+    plate: { t_mm: 8, edgeCondition: 'clamped' },
+    material: { E_MPa: 200_000, nu: 0.3, rho_kg_m3: 7850, sigmaY_MPa: 255.1 },
+    pressure: { value: 48, unit: 'kPa', side: 'plate' },
+    stiffeners: {
+      spacing_mm: 24 * IN_MM,
+      endCondition: 'SS',
+      section: { type: 'T', hw_mm: 149.35, tw_mm: 7.11, bf_mm: 76.2, tf_mm: 14.22 },
+      effectiveBreadth: { method: 'faulkner' },
+    },
+    memberLoads: [],
+    girders: null,
+    girderLoads: [],
+    transverses: {
+      spacing_mm: 48 * IN_MM,
+      endCondition: 'SS',
+      section: { type: 'T', hw_mm: 248.92, tw_mm: 9.14, bf_mm: 127, tf_mm: 18.29 },
+      effectiveBreadth: { method: 'faulkner' },
+      connection: 'continuous',
+    },
+    vgirders: null,
+    plateSpansTo: 'auto',
+    loadPathOrder: 'stiffness',
+    plateLoads: [],
+    quickDesign: null,
+    criteria: { fBending: 0.8, fShear: 0.8, fPlate: 0.8, memberDeflectionRatio: 250, plateDeflectionRatio: null },
+  };
+}
+
+const IN_MM = 25.4;
