@@ -9,13 +9,14 @@ import { reportBody, REPORT_CSS, methodAOrder } from '../report/report';
 import { InputRail } from './InputRail';
 import { exportWord } from './exportWord';
 import { ExploreView, baselineSummary } from './ExploreView';
+import { SearchView } from './SearchView';
 import { LearnProvider, Info, Explain, Tour } from './learn/Learn';
 import { DeflectionView } from './DeflectionView';
 import { LoadPathDiagram } from './LoadPathDiagram';
 import { EffectiveBreadthCheck } from './SectionCheck';
 import { PlanView, PlanLegend, SectionView, MemberView, uColour } from './drawings';
 
-type Tab = 'plan' | 'deflection' | 'loadpath' | 'section' | 'member' | 'explore' | 'report';
+type Tab = 'plan' | 'deflection' | 'loadpath' | 'section' | 'member' | 'explore' | 'search' | 'report';
 
 const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Minor bulkhead', exampleInputs],
@@ -146,9 +147,9 @@ export function App() {
         <InputRail inp={inp} update={update} errors={liveErrors} />
         <div class="card main">
           <div class="tabs">
-            {(['plan', 'deflection', 'loadpath', 'section', 'member', 'explore', 'report'] as Tab[]).map((t) => (
+            {(['plan', 'deflection', 'loadpath', 'section', 'member', 'explore', 'search', 'report'] as Tab[]).map((t) => (
               <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)} data-learn={`tab.${t}`}>
-                {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', explore: 'Explore', report: 'Calculation report' }[t]}
+                {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', explore: 'Explore', search: 'Design search', report: 'Calculation report' }[t]}
                 <Info id={`tab.${t}`} />
               </button>
             ))}
@@ -192,6 +193,8 @@ export function App() {
               <MemberView m={member} />
             ) : tab === 'explore' ? (
               <ExploreView inp={inp} update={update} r={r} baseline={baseline} setBaseline={setBaseline} />
+            ) : tab === 'search' ? (
+              <SearchView inp={inp} update={update} r={r} />
             ) : tab === 'report' ? (
               <div class="reportview">
                 <style>{REPORT_CSS}</style>
@@ -262,7 +265,7 @@ export function App() {
                   vs baseline: mass {fmt((100 * (r.mass.total_kg - baseRes.mass.total_kg)) / baseRes.mass.total_kg, 3)} %, U {fmt(baselineSummary(baseRes).U, 3)} → {fmt(r.governing?.U ?? NaN, 3)}
                 </span>
               )}
-              <span class="muted" style={{ fontSize: '.75rem' }}>Quick sizing, sensitivity and baseline comparison: Explore tab. Automatic scantling search comes with Stage 6.</span>
+              <span class="muted" style={{ fontSize: '.75rem' }}>Quick sizing, sensitivity and baseline comparison: Explore tab. Automatic search for the lightest passing design: Design search tab.</span>
             </div>
           )}
           {r.sensitivity?.governing && (

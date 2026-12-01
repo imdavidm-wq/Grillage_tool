@@ -348,6 +348,18 @@ Shown beside Methods A and B so a user can reproduce it on a calculation pad; ne
 `src/engine/methodC.ts`; table "Methods C, A and B" in the Load path tab and report §5b; example
 "Method check" where all three coincide (R-010).
 
+**Stage 6, design search (implemented 2026-12-01, `src/engine/search.ts`).** EQ-O1 as bounded
+discrete enumeration over user grids: plate thickness, stiffener spacing and the web depth of each
+chosen family (sections from the quick-design ratios with EQ-Q2 rounding). Objective: mass per unit
+area, or (mass + user penalty × member count) / area. Pruning: the inner family's depth is scanned
+upwards and each scan stops at its first feasible depth. This is exact without any strength
+monotonicity assumption, because the generated section never gets lighter as h_w rises (every
+dimension is a ratio × h_w rounded up) and the member count does not change along the scan; all
+other variables are enumerated in full, so the result is complete within the grid (V-O1/V-O5 compare
+with brute force). Each candidate is an ordinary runCalculation; the best design is applied and
+re-run as a normal design (rule 8, V-O3). The proposal's sequential-by-family fallback is not
+needed at the grid sizes allowed (≤ 20 000 calculations).
+
 **Stage 3 scope note.** Same-level crossing of primary girders (vertical and horizontal primaries)
 and the η comparison remain Stage 4.
 

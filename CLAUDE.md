@@ -44,8 +44,11 @@ older, superseded draft, kept for context only.
   validated against thesis Fig. 20 (R-009; scanned pages read by rendering
   them to images). **Method C** (tributary-area hand check, P-27/EQ-28,
   `src/engine/methodC.ts`) shown beside A and B with a "Method check"
-  example (R-010). Next: Stage 6 (design search), or the backlog in
-  `docs/ideas_backlog.md`.
+  example (R-010). **Stage 6** implemented 2026-12-01 (Design search tab:
+  exhaustive grid search with exact early stop on the inner depth, mass or
+  mass + member penalty, Pareto scatter, apply best as an ordinary design;
+  `src/engine/search.ts`; R-011); awaiting review. All proposal stages are now
+  implemented; next items are in `docs/ideas_backlog.md`.
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).
   Repository: https://github.com/imdavidm-wq/Grillage_tool (public hosting
   rules apply). Reference PDFs, page excerpts and `references/_index/*.txt` are

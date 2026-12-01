@@ -107,6 +107,29 @@ export const LEARN: Record<string, LearnEntry> = {
     what: 'A saved copy of a design to compare the current one against: verdict, utilisation, mass and deflection.',
     physics: 'Set a baseline, change one thing, and read the difference. It is saved in the project file so the comparison survives closing the tool.',
   },
+  'tab.search': {
+    title: 'Design search',
+    what: 'Finds the lightest passing design within grids of plate thickness, spacing and web depths that you set.',
+    physics: 'Every candidate is a full ordinary calculation; the search only chooses which to try. “Best” means best within your grid and your ratios — widen the grid if the answer sits on its edge.',
+  },
+  'search.setup': {
+    title: 'Setting up the search',
+    what: 'Lists of plate thicknesses and spacings, and a depth range for each family you want to vary.',
+    physics:
+      'Keep grids practical: the plate thicknesses you can buy, spacings that suit the frame, and depths in fabrication steps. The stiffener depth is scanned upwards and stops at the first passing depth, because mass only rises with depth — that early stop cannot miss a lighter design. A penalty per member stops the search favouring many light members that are expensive to build.',
+    read: 'Hughes 1983, Ship Structural Design (degenerate minimum-weight designs) [R-HUGHES] — not held, location TO CONFIRM',
+  },
+  'search.result': {
+    title: 'Search result',
+    what: 'The starting and best designs side by side, with the checks that are close to their limits.',
+    physics:
+      'Active checks (U near 1) are what limits the design: they tell you where extra material would actually help. If the best design sits at the edge of a range you gave, the true optimum may be outside it. Apply the best design and read its report before trusting it.',
+  },
+  'search.scatter': {
+    title: 'Mass against utilisation',
+    what: 'Every passing design found, with the lightest design for each level of utilisation joined up.',
+    physics: 'Designs on the line are efficient; anything above it is heavier than it needs to be for the same margin. A design a little heavier than the best but with lower U may be the wiser choice — that is an engineering judgement, not a calculation.',
+  },
   'export.word': {
     title: 'Export Word',
     what: 'The calculation report as a Word document, with native equations and the plan, load-path and deflection figures.',
@@ -355,6 +378,7 @@ export const TOUR: { target: string; id: string; tab?: string }[] = [
   { target: 'audits', id: 'audits' },
   { target: 'warnings', id: 'EQ-W4' },
   { target: 'tab.explore', id: 'tab.explore', tab: 'explore' },
+  { target: 'tab.search', id: 'tab.search', tab: 'search' },
   { target: 'tab.report', id: 'tab.report', tab: 'report' },
   { target: 'export.word', id: 'export.word' },
 ];

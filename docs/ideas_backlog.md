@@ -12,7 +12,8 @@ Deferred by the engineering lead on 2026-11-30 to concentrate on the other featu
 ## Batch sizing from a CSV file
 Several plates or bulkheads defined in one CSV, each with its own geometry and design loads. Run
 the scantling search on each and write one output file with all the data, and optionally the 3D
-set. Depends on Stage 6 (design search / optimisation) and on 3D export.
+set. Stage 6 (design search) now exists, so this mainly needs CSV input/output around
+`searchDesigns`; the 3D set still depends on 3D export.
 
 ## Axial (in-plane) load and buckling: separate stage
 In-plane load in x or y combined with lateral pressure. Candidate checks:
