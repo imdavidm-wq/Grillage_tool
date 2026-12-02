@@ -3,7 +3,7 @@ import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { runCalculation } from '../../src/engine/run';
 import { exampleInputs } from '../../src/engine/example';
-import { reportDocument } from '../../src/report/report';
+import { reportDocument, reportBody } from '../../src/report/report';
 import { texToMathML } from '../../src/report/mathml';
 import { fmt } from '../../src/engine/record';
 
@@ -56,5 +56,23 @@ describe('MathML conversion', () => {
     expect(m).toContain('<mfrac>');
     expect(m).toContain('<msub><mi>σ</mi>');
     expect(m).toContain('<msup><mn>10</mn><mn>7</mn></msup>');
+  });
+});
+
+describe('Report section 2 Method (feedback round 2)', () => {
+  it('states all three methods for a multi-level design and works a Method C span whose wL²/c equals the solved moment when uniform', async () => {
+    const { exampleMajorBulkhead, exampleInputs } = await import('../../src/engine/example');
+    for (const make of [exampleMajorBulkhead, exampleInputs]) {
+      const r = runCalculation(make());
+      const html = reportBody(r, new Date(0));
+      expect(html).toContain('2 Method (formula summary)');
+      expect(html).toContain('not a finite-element analysis');
+      for (const t of r.methods!.rows.map((x) => x.traceC).filter((t) => t && t.uniformOnly)) {
+        const c = t!.end === 'SS' ? 8 : 12;
+        expect(((t!.wOwn + t!.wRec) * t!.L ** 2) / c).toBeCloseTo(t!.M, 6);
+      }
+    }
+    const multi = reportBody(runCalculation(exampleMajorBulkhead()), new Date(0));
+    for (const m of ['<b>C</b> tributary area', '<b>A</b> series', '<b>B</b> coupled grid']) expect(multi).toContain(m);
   });
 });

@@ -54,7 +54,7 @@ for (const [name, make] of [['one level', exampleInputs], ['with girder', exampl
     });
     it('carries the report sections, every check target, the ledger and native equations', () => {
       const text = doc.replace(/<[^>]+>/g, '');
-      for (const h of ['1 Summary', '2 Inputs', '4 Calculations', '5 Checks', '6 Audit checks', '7 Warnings', '8 Equation register', 'Load path ledger', 'Figures']) expect(text).toContain(h);
+      for (const h of ['1 Summary', '2 Method', '3 Inputs', '5 Calculations', '6 Checks', '7 Audit checks', '8 Warnings', '9 Equation register', 'Load path ledger', 'Figures']) expect(text).toContain(h);
       for (const c of r.checks) expect(text).toContain(c.target);
       for (const l of r.ledger) expect(text).toContain(l.label);
       expect(doc).toContain('<m:oMath>');

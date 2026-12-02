@@ -116,6 +116,25 @@ export interface MethodRow {
   spansC: number[];
   /** Method C: reactions received from the members it supports, N. */
   receivedC_N: number;
+  /** Method C hand-check trace of the span that governs this member (report worked example). */
+  traceC: TraceC | null;
+}
+
+export interface TraceC {
+  /** Span length, mm, and its end condition. */
+  L: number;
+  end: EndCondition;
+  /** Own pressure line load p·b̄ (0 if the plating does not span to it), and received ΣR/L, N/mm. */
+  wOwn: number;
+  wRec: number;
+  /** Largest |M| in the span, N·mm (closed form, all loads), and the governing check of the span. */
+  M: number;
+  check: string;
+  demand: number;
+  capacity: number;
+  unit: string;
+  /** True when the span carries only uniform load (so M = wL²/8 or wL²/12 by hand). */
+  uniformOnly: boolean;
 }
 
 export interface ComparisonRow {
@@ -767,7 +786,7 @@ function runMethodC(
   secOf: (m: MemberLine) => SectionProps,
   endOf: (m: MemberLine) => EndCondition,
   audits: AuditResult[],
-): { byId: Map<number, MethodCMember & { UC: number; checkC: string }>; toBoundary: number } {
+): { byId: Map<number, MethodCMember & { UC: number; checkC: string; trace: TraceC | null }>; toBoundary: number } {
   const M = ctx.layout.members;
   const E = ctx.inputs.material.E_MPa;
   const ratio = ctx.inputs.criteria.memberDeflectionRatio;
@@ -780,22 +799,37 @@ function runMethodC(
     EI: (m) => E * secOf(m).I,
     end: endOf,
   });
-  const byId = new Map<number, MethodCMember & { UC: number; checkC: string }>();
+  const byId = new Map<number, MethodCMember & { UC: number; checkC: string; trace: TraceC | null }>();
   let toBoundary = 0;
   for (const m of M) {
     const c = res.get(m.id)!;
     toBoundary += c.toBoundary_N;
     let UC = 0;
     let checkC = '';
+    let trace: TraceC | null = null;
+    const own = ctx.ownLoads(m).loads;
+    const uniformOnly = own.every((l) => l.kind !== 'point' && l.x1 <= 1e-9 && l.x2 >= m.span - 1e-9);
     for (const sp of c.spans) {
       const L = sp.s1 - sp.s0;
       for (const ck of ctx.memberChecks(m.name, secOf(m), { ...sp.sol, supportS: [0, L] }, { value: sp.sol.vmax.value, limit: L / ratio }).list)
         if (ck.U > UC) {
           UC = ck.U;
           checkC = ck.title;
+          trace = {
+            L,
+            end: sp.end,
+            wOwn: m.strip ? ctx.p * m.strip.bEq : 0,
+            wRec: c.wReceived,
+            M: Math.max(Math.abs(sp.sol.Mmax.value), Math.abs(sp.sol.Mmin.value)),
+            check: ck.title,
+            demand: ck.demand,
+            capacity: ck.capacity,
+            unit: ck.unit,
+            uniformOnly,
+          };
         }
     }
-    byId.set(m.id, { ...c, UC, checkC });
+    byId.set(m.id, { ...c, UC, checkC, trace });
   }
   const applied = appliedTotal(ctx.inputs, ctx.p, ctx.layout.area);
   const r = applied > 0 ? Math.abs(applied - (toBoundary + ctx.edgeLoad)) / applied : 0;
@@ -900,7 +934,7 @@ function oneLevel(ctx: Ctx): Part {
     const U = memberMaxU(checks, m.name);
     const cs = S.filter((sl) => m.stiffeners.includes(sl.k)).map((sl) => C.byId.get(sl.id)!);
     const worst = cs.reduce((a, b) => (b.UC > a.UC ? b : a));
-    return { member: m.name, family: 'stiffener', UA: U, UB: U, UC: worst.UC, checkC: worst.checkC, spansC: worst.spans.map((sp) => sp.s1 - sp.s0), receivedC_N: 0 };
+    return { member: m.name, family: 'stiffener', UA: U, UB: U, UC: worst.UC, checkC: worst.checkC, spansC: worst.spans.map((sp) => sp.s1 - sp.s0), receivedC_N: 0, traceC: worst.trace };
   });
   return {
     members,
@@ -1544,7 +1578,7 @@ function multiLevel(ctx: Ctx): Part {
       rows: M.map((m) => {
         const c = C.byId.get(m.id)!;
         const row = rowsCmp[m.id]!;
-        return { member: m.name, family: m.family, UA: row.UA, UB: row.UB, UC: c.UC, checkC: c.checkC, spansC: c.spans.map((sp) => sp.s1 - sp.s0), receivedC_N: c.received_N };
+        return { member: m.name, family: m.family, UA: row.UA, UB: row.UB, UC: c.UC, checkC: c.checkC, spansC: c.spans.map((sp) => sp.s1 - sp.s0), receivedC_N: c.received_N, traceC: c.trace };
       }),
       applied_N: applied,
       cToBoundary_N: C.toBoundary,

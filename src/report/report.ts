@@ -8,6 +8,7 @@ import { planeOf } from '../engine/types';
 import { ledgerMeaning } from './ledgerText';
 import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
 import { texToMathML, escapeHtml } from './mathml';
+import { methodSection } from './method';
 
 /** Short source descriptions for the equation-register extract (02 §K). */
 export const EQ_REGISTER: Record<string, string> = {
@@ -148,13 +149,16 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
       `<p>Governing check: <b>${escapeHtml(r.governing.title)}</b> on <b>${escapeHtml(r.governing.target)}</b>, utilisation <b>${fmt(r.governing.U, 3)}</b>.</p>`,
     );
   if (r.status === 'CALCULATION INVALID')
-    h.push('<p class="invalid-text">One or more audit checks failed (section 6). No PASS/FAIL verdict is given.</p>');
+    h.push('<p class="invalid-text">One or more audit checks failed (section 7). No PASS/FAIL verdict is given.</p>');
   h.push(
     `<p>Mass: plate ${fmt(r.mass.plate_kg, 3)} kg; stiffeners ${fmt(r.mass.stiffeners_kg, 3)} kg${r.mass.transverses_kg > 0 ? `; transverse stiffeners ${fmt(r.mass.transverses_kg, 3)} kg` : ""}${r.mass.girders_kg > 0 ? `; girders ${fmt(r.mass.girders_kg, 3)} kg` : ""}${r.mass.vgirders_kg > 0 ? `; vertical girders ${fmt(r.mass.vgirders_kg, 3)} kg` : ""}; total ${fmt(r.mass.total_kg, 3)} kg (${fmt(r.mass.perArea_kg_m2, 3)} kg/m²).</p>`,
   );
 
-  // 2 Inputs
-  h.push('<h2>2 Inputs (all USER values; no defaults in Stage 1)</h2><table class="grid">');
+  // 2 Method
+  h.push(methodSection(r, 2));
+
+  // 3 Inputs
+  h.push('<h2>3 Inputs (all USER values; no defaults in Stage 1)</h2><table class="grid">');
   const st = inp.stiffeners;
   const sec = st.section;
   const secTxt =
@@ -185,7 +189,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     const gs = g.section;
     const gsTxt = gs.type === 'T' ? `T: web ${gs.hw_mm} × ${gs.tw_mm} mm, flange ${gs.bf_mm} × ${gs.tf_mm} mm` : `Flat bar ${gs.h_mm} × ${gs.t_mm} mm`;
     h.push(
-      `<tr><th>Girders (level 2)</th><td>${escapeHtml(`at y = ${g.positions_mm.join(', ')} mm ${bd.shape === 'rectangle' ? `from the bottom boundary; span ${bd.width_mm} mm` : 'from the centre; spans = chords (section 4)'}, ${g.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${gsTxt}; stiffeners ${g.stiffenerConnection} at the girders; effective breadth ${g.effectiveBreadth.method}`)}</td></tr>`,
+      `<tr><th>Girders (level 2)</th><td>${escapeHtml(`at y = ${g.positions_mm.join(', ')} mm ${bd.shape === 'rectangle' ? `from the bottom boundary; span ${bd.width_mm} mm` : 'from the centre; spans = chords (section 5)'}, ${g.endCondition === 'SS' ? 'simply supported' : 'fixed'} ends; ${gsTxt}; stiffeners ${g.stiffenerConnection} at the girders; effective breadth ${g.effectiveBreadth.method}`)}</td></tr>`,
     );
   }
   if (inp.transverses) {
@@ -241,7 +245,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   h.push('</table>');
 
   // 3 Assumptions
-  h.push('<h2>3 Active assumptions and idealisations</h2><table class="grid">');
+  h.push('<h2>4 Active assumptions and idealisations</h2><table class="grid">');
   const extra: [string, string][] = [];
   const byStiff = inp.loadPathOrder === 'stiffness';
   if (inp.transverses)
@@ -267,8 +271,8 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   for (const [id, t] of [...ASSUMPTIONS_STAGE1, ...(bd.shape === 'circle' ? ASSUMPTIONS_CIRCLE : []), ...extra]) h.push(`<tr><th>${id}</th><td>${escapeHtml(t)}</td></tr>`);
   h.push('</table><p class="small">Evidence categories: ' + Object.entries(CATEGORY_LABEL).map(([k, v]) => `<span class="cat cat-${k}">${k}</span> ${escapeHtml(v)}`).join(' · ') + '</p>');
 
-  // 4 Calculations
-  h.push('<h2>4 Calculations</h2>');
+  // 5 Calculations
+  h.push('<h2>5 Calculations</h2>');
   const lay = r.layout;
   if (lay && (lay.shape === 'circle' || lay.transverses.length || lay.pressureDir === 'h')) {
     const circ = lay.shape === 'circle';
@@ -286,12 +290,12 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
     h.push(`<tr><td colspan="5">Total (= ${circ ? 'πR²' : 'panel area'})</td><td>${fmt(lay.area, 6)}</td><td colspan="3"></td></tr></table>`);
   }
   r.groups.forEach((g, gi) => {
-    h.push(`<h3>4.${gi + 1} ${escapeHtml(g.title)}</h3>`);
-    g.steps.forEach((s, si) => h.push(stepHtml(s, `4.${gi + 1}.${si + 1}`)));
+    h.push(`<h3>5.${gi + 1} ${escapeHtml(g.title)}</h3>`);
+    g.steps.forEach((s, si) => h.push(stepHtml(s, `5.${gi + 1}.${si + 1}`)));
   });
 
-  // 5 Checks
-  h.push('<h2>5 Checks</h2>');
+  // 6 Checks
+  h.push('<h2>6 Checks</h2>');
   if (r.status === 'CALCULATION INVALID') h.push('<p class="invalid-text">Not evaluated as PASS/FAIL: the calculation is invalid.</p>');
   h.push('<table class="grid"><tr><th>Element</th><th>Check</th><th>Demand</th><th>Capacity</th><th>U</th><th>Ref.</th></tr>');
   for (const ck of r.checks) {
@@ -365,7 +369,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   }
 
   // 6 Audits
-  h.push('<h2>6 Audit checks (run on every calculation)</h2><table class="grid"><tr><th>ID</th><th>Audit</th><th>Residual</th><th>Tolerance</th><th>Result</th></tr>');
+  h.push('<h2>7 Audit checks (run on every calculation)</h2><table class="grid"><tr><th>ID</th><th>Audit</th><th>Residual</th><th>Tolerance</th><th>Result</th></tr>');
   for (const a of r.audits)
     h.push(
       `<tr${a.pass ? '' : ' class="fail-row"'}><td>${a.id}</td><td>${escapeHtml(a.title)}</td><td>${a.residual.toExponential(2)}</td><td>${a.tolerance.toExponential(0)}</td><td>${a.pass ? '✔ pass' : '✘ FAIL'}</td></tr>`,
@@ -373,7 +377,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   h.push('</table>');
 
   // 7 Warnings
-  h.push('<h2>7 Warnings</h2>');
+  h.push('<h2>8 Warnings</h2>');
   if (r.warnings.length === 0) h.push('<p>None.</p>');
   else {
     h.push('<table class="grid"><tr><th>ID</th><th>Kind</th><th>Element</th><th>Message</th></tr>');
@@ -391,7 +395,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
   if (r.comparison?.orderBasis === 'stiffness') used.add('EQ-27');
   if (r.comparison?.eta) used.add('EQ-20');
   if (r.methods) used.add('EQ-28');
-  h.push('<h2>8 Equation register extract</h2><table class="grid">');
+  h.push('<h2>9 Equation register extract</h2><table class="grid">');
   for (const id of [...used].sort()) if (EQ_REGISTER[id]) h.push(`<tr><th>${id}</th><td>${escapeHtml(EQ_REGISTER[id]!)}</td></tr>`);
   h.push('</table><p class="small">Full register: docs/proposal/02_calculation_basis.md.</p>');
 
