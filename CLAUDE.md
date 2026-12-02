@@ -48,7 +48,13 @@ older, superseded draft, kept for context only.
   exhaustive grid search with exact early stop on the inner depth, mass or
   mass + member penalty, Pareto scatter, apply best as an ordinary design;
   `src/engine/search.ts`; R-011); awaiting review. All proposal stages are now
-  implemented; next items are in `docs/ideas_backlog.md`.
+  implemented. **Feedback round 2** (2026-12-02): position lists tolerate commas and the
+  last valid plan stays under input errors (EQ-W21 for bays without transverses); design-search
+  proof `docs/review/optimiser_proof.md` + V-O6/V-O7 + "Verify by full enumeration" (R-012);
+  report section 2 "Method" (formulas of Methods C/A/B, worked Method C span; sections renumbered);
+  Post-processing tab (was Deflection): M, V, member σ, von Mises (plot only, EQ-P1/P2,
+  `src/engine/stress.ts`) with click-to-pin probes; awaiting review. Next items are in
+  `docs/ideas_backlog.md`.
   `npm test` (verification + validation/regression), `npm run build` (single file `dist/index.html`).
   Repository: https://github.com/imdavidm-wq/Grillage_tool (public hosting
   rules apply). Reference PDFs, page excerpts and `references/_index/*.txt` are

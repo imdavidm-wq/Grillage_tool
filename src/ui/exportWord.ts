@@ -7,7 +7,7 @@ import { buildDocx, type DocxFigure } from '../report/docx';
 import { deflectionField } from '../engine/field';
 import { PlanView } from './drawings';
 import { LoadPathDiagram } from './LoadPathDiagram';
-import { paintContour, contourGeometry } from './DeflectionView';
+import { paintContour, contourGeometry } from './PostProcessView';
 
 const SCALE = 2;
 

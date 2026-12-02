@@ -47,11 +47,12 @@ export const LEARN: Record<string, LearnEntry> = {
     physics:
       'Thick lines are the members with the largest second moment of area I. Where a thin line crosses a thick one, the thick one is usually holding the thin one up. Colours show utilisation when the box is ticked.',
   },
-  'tab.deflection': {
-    title: 'Deflection',
-    what: 'How the panel deforms, as a colour contour or a 3D shape you can magnify.',
+  'tab.post': {
+    title: 'Post-processing',
+    what: 'Plots of the solved results: deflection (contour or 3D), bending moment and shear force along the members, member bending stress, and von Mises stress in members and plating. Click a plot to pin values in a table.',
     physics:
-      'On every member line the deflection is the solved value; between members it is a smooth interpolation plus the plate’s own dishing. Look for where it is largest and whether a supporting member is sagging with the members it supports — that is load being shared rather than carried by rigid supports.',
+      'This is a beam-grid model drawn like an FE post-processor, not a finite-element analysis. Moments, shears and member bending stresses are the solved beam values used by the checks. The deflection between members and the plating stresses are idealisations for display, and von Mises stress is not checked against anything. On the deflection plot, look for a supporting member sagging with the members it supports — that is load being shared rather than carried by rigid supports.',
+    read: 'engine/field.ts (EQ-N5) and engine/stress.ts; report section 2',
   },
   'tab.loadpath': {
     title: 'Load path',
@@ -406,7 +407,7 @@ export const TOUR: { target: string; id: string; tab?: string }[] = [
   { target: 'rail.criteria', id: 'rail.criteria' },
   { target: 'verdict', id: 'verdict' },
   { target: 'tab.plan', id: 'tab.plan', tab: 'plan' },
-  { target: 'tab.deflection', id: 'tab.deflection', tab: 'deflection' },
+  { target: 'tab.post', id: 'tab.post', tab: 'post' },
   { target: 'tab.loadpath', id: 'tab.loadpath', tab: 'loadpath' },
   { target: 'tab.section', id: 'tab.section', tab: 'section' },
   { target: 'tab.member', id: 'tab.member', tab: 'member' },

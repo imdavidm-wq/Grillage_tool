@@ -1,6 +1,7 @@
 // Calculation report (proposal 01 §14). A pure rendering of the CalcResult record:
 // nothing is recalculated here (V-R1). Output is a standalone HTML document that can be
-// saved and printed to PDF from the browser.
+// saved and printed to PDF from the browser. Exceptions, both labelled in the report: the hand-check
+// line of section 2 (method.ts) and the post-processing stresses (engine/stress.ts, for information).
 
 import type { CalcResult } from '../engine/run';
 import { familyWords, type Family, type FamilyWords } from '../engine/geometry';
@@ -9,6 +10,7 @@ import { ledgerMeaning } from './ledgerText';
 import { CATEGORY_LABEL, fmt, type Step } from '../engine/record';
 import { texToMathML, escapeHtml } from './mathml';
 import { methodSection } from './method';
+import { memberStress, plateStresses, resultOf } from '../engine/stress';
 
 /** Short source descriptions for the equation-register extract (02 §K). */
 export const EQ_REGISTER: Record<string, string> = {
@@ -118,6 +120,38 @@ function structureText(r: CalcResult): string {
   const base =
     r.inputs.structureType === 'majorBulkhead' ? 'Major bulkhead, circular boundary' : r.inputs.structureType === 'deck' ? 'Deck panel, rectangular boundary' : 'Minor bulkhead, rectangular boundary';
   return `${base}: ${fams}; ${path}`;
+}
+
+/** Post-processing stresses for information (Post-processing tab, engine/stress.ts). Derived from
+ *  the record's solved M(s), V(s) and section properties; not checks, not part of the verdict. */
+function stressSummary(r: CalcResult): string {
+  const lay = r.layout;
+  if (!lay) return '';
+  const rows: string[] = [];
+  const seen = new Set<string>();
+  for (const m of lay.members) {
+    const res = resultOf(r, m);
+    if (!res || seen.has(res.name)) continue;
+    seen.add(res.name);
+    const st = memberStress(r, m);
+    if (!st) continue;
+    const p = st.at(st.max.s);
+    rows.push(
+      `<tr><td>${escapeHtml(res.name)}</td><td>${fmt(st.max.vm, 4)}</td><td>${fmt(st.max.s, 4)}</td><td>${fmt(p.vmTip, 3)} / ${fmt(p.vmWebTop, 3)} / ${fmt(p.vmWebBottom, 3)} / ${fmt(p.vmPlate, 3)}</td><td>${fmt(p.tWebBottom, 3)}</td></tr>`,
+    );
+  }
+  const bays = plateStresses(r);
+  const worst = bays.reduce<(typeof bays)[number] | null>((a, b) => (!a || b.vm > a.vm ? b : a), null);
+  return [
+    '<h3>Post-processing stresses (for information; not checked)</h3>',
+    '<p class="small">Beam-and-plate idealisation, not finite-element stresses. Members: σ = M·(y − ȳ)/I, τ = V·Q/(I·t<sub>w</sub>) (peak shear flow), σ<sub>vm</sub> = √(σ² + 3τ²) at the flange tip, web–flange junction, web foot and plate face. Plating: local plate bending (short side σ, long side νσ) plus the bounding members’ plate-fibre stress, worst combination (upper bound). No acceptance criterion is applied (decided 2026-12-02).</p>',
+    '<table class="grid"><tr><th>Member</th><th>Max σ<sub>vm</sub> (MPa)</th><th>at s (mm)</th><th>σ<sub>vm</sub> tip / web top / web foot / plate there (MPa)</th><th>τ at web foot (MPa)</th></tr>',
+    ...rows,
+    '</table>',
+    worst
+      ? `<p class="small">Plating: largest σ<sub>vm</sub> ${fmt(worst.vm, 4)} MPa in the ${fmt(worst.x1 - worst.x0, 4)} × ${fmt(worst.y1 - worst.y0, 4)} mm bay at x = ${fmt(worst.x0, 4)} to ${fmt(worst.x1, 4)}, y = ${fmt(worst.y0, 4)} to ${fmt(worst.y1, 4)} mm (σ₁ = ${fmt(worst.s1, 4)}, σ₂ = ${fmt(worst.s2, 4)} MPa; local plate ${fmt(worst.local, 3)} MPa).</p>`
+      : '',
+  ].join('\n');
 }
 
 export function reportBody(r: CalcResult, generatedAt: Date): string {
@@ -367,6 +401,7 @@ export function reportBody(r: CalcResult, generatedAt: Date): string {
       );
     h.push('</table>');
   }
+  h.push(stressSummary(r));
 
   // 6 Audits
   h.push('<h2>7 Audit checks (run on every calculation)</h2><table class="grid"><tr><th>ID</th><th>Audit</th><th>Residual</th><th>Tolerance</th><th>Result</th></tr>');

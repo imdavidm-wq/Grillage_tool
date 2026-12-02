@@ -11,12 +11,12 @@ import { exportWord } from './exportWord';
 import { ExploreView, baselineSummary } from './ExploreView';
 import { SearchView } from './SearchView';
 import { LearnProvider, Info, Explain, Tour } from './learn/Learn';
-import { DeflectionView } from './DeflectionView';
+import { PostProcessView } from './PostProcessView';
 import { LoadPathDiagram } from './LoadPathDiagram';
 import { EffectiveBreadthCheck } from './SectionCheck';
 import { PlanView, PlanLegend, SectionView, MemberView, uColour } from './drawings';
 
-type Tab = 'plan' | 'deflection' | 'loadpath' | 'section' | 'member' | 'explore' | 'search' | 'report';
+type Tab = 'plan' | 'post' | 'loadpath' | 'section' | 'member' | 'explore' | 'search' | 'report';
 
 const EXAMPLES: [string, () => ProjectInputs][] = [
   ['Minor bulkhead', exampleInputs],
@@ -152,9 +152,9 @@ export function App() {
         <InputRail inp={inp} update={update} errors={liveErrors} />
         <div class="card main">
           <div class="tabs">
-            {(['plan', 'deflection', 'loadpath', 'section', 'member', 'explore', 'search', 'report'] as Tab[]).map((t) => (
+            {(['plan', 'post', 'loadpath', 'section', 'member', 'explore', 'search', 'report'] as Tab[]).map((t) => (
               <button key={t} class={tab === t ? 'on' : ''} onClick={() => setTab(t)} data-learn={`tab.${t}`}>
-                {{ plan: 'Plan', deflection: 'Deflection', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', explore: 'Explore', search: 'Design search', report: 'Calculation report' }[t]}
+                {{ plan: 'Plan', post: 'Post-processing', loadpath: 'Load path', section: 'Cross-section & b_e', member: 'Member diagrams', explore: 'Explore', search: 'Design search', report: 'Calculation report' }[t]}
                 <Info id={`tab.${t}`} />
               </button>
             ))}
@@ -187,8 +187,8 @@ export function App() {
                 <PlanView r={r} colourByU={colourByU} />
                 <PlanLegend r={r} />
               </>
-            ) : tab === 'deflection' ? (
-              <DeflectionView r={r} />
+            ) : tab === 'post' ? (
+              <PostProcessView r={r} />
             ) : tab === 'loadpath' ? (
               <>
                 <LoadPathDiagram r={r} />
