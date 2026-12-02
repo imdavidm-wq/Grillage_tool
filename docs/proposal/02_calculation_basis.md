@@ -323,6 +323,7 @@ girders and the transverses. Schema v6 (`vgirders`, v5 migration adds none).
 |---|---|---|---|
 | P-26 | Method A: series down to the primaries, then horizontal and vertical girders crossing at the same level are solved together as one grid (direct stiffness, EQ-22/23) on the boundary, with the loads received from the level below; lower levels sit on rigid supports (P-07). The joint level is placed at the stiffer of the two primary families in the stiffness order (P-24). Crossings between primaries are continuous (both connected); no hinge option | IDL | 01:328–332 "Series L1→L2; CrossingGrid at L3"; decided by the engineering lead 2026-11-30 |
 | — | A vertical girder on a stiffener line (within 1 mm, NUM) replaces that stiffener; stiffeners are renumbered. A vertical girder between 1 mm and 10% of the spacing from a stiffener is an input error (narrow bay, as P-25) | IDL / USR | Warning **EQ-W20** (informational) |
+| — | Transverse stiffeners are placed bay by bay: n = ⌈bay/spacing⌉ − 1 at equal pitch; a bay no longer than the maximum spacing gets none | IDL | Warning **EQ-W21** (informational, feedback round 2) |
 | — | Plate panels: bays between all adjacent vertical members (stiffeners and vertical girders) | IDL | Generalises P-20 bay rule |
 
 Verification: replacement invariant (a vertical girder with the stiffener's section at a stiffener

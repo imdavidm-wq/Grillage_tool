@@ -57,6 +57,11 @@ export function App() {
   const [baseline, setBaseline] = useState<Baseline | null>(null);
   const baseRes = useMemo(() => (baseline ? runCalculation(baseline.inputs) : null), [baseline]);
   const [tour, setTour] = useState(false);
+  // Last result with valid inputs: drawn (greyed) under an input error so the plan never vanishes.
+  const [lastValid, setLastValid] = useState<CalcResult | null>(null);
+  useEffect(() => {
+    if (result.status !== 'INPUT ERROR') setLastValid(result);
+  }, [result]);
 
   const liveErrors = useMemo(() => validateInputs(inp), [inp]);
   const update = (fn: (d: ProjectInputs) => void) => {
@@ -170,6 +175,12 @@ export function App() {
               <div class="errbox">
                 <b>INPUT ERROR</b>: no results are produced until these are fixed.
                 <ul class="list">{r.inputErrors.map((e, i) => <li key={i}><code>{e.field}</code>: {e.message}</li>)}</ul>
+                {lastValid && tab === 'plan' && (
+                  <div class="previous">
+                    <div class="muted" style={{ fontSize: '.8rem', margin: '.6rem 0 .3rem' }}>Plan for the previous valid inputs (not current; for orientation only):</div>
+                    <PlanView r={lastValid} colourByU={false} />
+                  </div>
+                )}
               </div>
             ) : tab === 'plan' ? (
               <>

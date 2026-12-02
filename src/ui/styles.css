@@ -151,3 +151,6 @@ details.explain p { font-size: .76rem; margin: .2rem 0; color: var(--ink); }
 .badpill { background: #fdeeed; color: var(--fail); border: 1px solid var(--fail); }
 table.ledger tr.first td { background: #eef8f0; font-weight: 600; }
 .sw { display: inline-block; width: .9rem; height: .6rem; border-radius: 2px; }
+
+/* Plan of the last valid inputs, shown under an input error */
+.previous svg { opacity: .45; filter: grayscale(1); }

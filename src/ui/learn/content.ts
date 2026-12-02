@@ -331,6 +331,22 @@ export const LEARN: Record<string, LearnEntry> = {
     physics:
       'Two members on the same line would share the same plating and be counted twice. The girder takes the stiffener’s place and its strip of pressure. Stiffener numbers after it shift down by one, so check any equipment loads you put on numbered stiffeners.',
   },
+  'EQ-W21': {
+    title: 'Bay without transverse stiffeners (EQ-W21)',
+    what: 'A bay between girders (or a girder and the boundary) is no longer than the transverse “maximum spacing”, so no transverse is placed in it.',
+    physics:
+      'Each bay gets ⌈bay length / maximum spacing⌉ − 1 transverses at equal pitch. A bay of 1500 mm with a maximum spacing of 600 mm gets two (pitch 500 mm); with 1500 mm or more it gets none. Moving the girders changes the bays, so transverses can appear or disappear as you edit the girder positions.',
+  },
+  'field.girders.positions_mm': {
+    title: 'Girder positions',
+    what: 'Where the girders cross the stiffeners: distances along the stiffener span (rectangle) or offsets y from the circle centre (major bulkhead, negative below).',
+    physics: 'Separate values with commas. Each must lie inside the boundary (0 < y < span, or |y| < R) and all must differ. The girders split the stiffener span; transverse stiffeners are then placed bay by bay between them.',
+  },
+  'field.vgirders.positions_mm': {
+    title: 'Vertical girder positions',
+    what: 'x positions of the vertical girders, from the left boundary (rectangle) or from the centre (major bulkhead, negative to the left).',
+    physics: 'Separate values with commas. Put one exactly on a stiffener line to replace that stiffener, or keep it at least 10% of the spacing clear of the nearest stiffener: a narrower plate bay is rejected as a likely mistake (P-25).',
+  },
   vgirders: {
     title: 'Vertical girders',
     what: 'Deep primary members parallel to the stiffeners (bulkhead web frames, deck longitudinal girders), crossing the horizontal girders.',

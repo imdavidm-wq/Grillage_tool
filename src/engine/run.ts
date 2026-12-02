@@ -23,7 +23,7 @@ import { computeSection, sectionSteps, fibreStresses, type SectionProps } from '
 import { effectiveBreadth, type EffectiveBreadthResult } from './effectiveBreadth';
 import { platePanel, type PlateResult } from './plate';
 import { solveGrid, scanRoots, GridError, type GridMember, type GridMemberResult, type GridNode } from './beamGrid';
-import { buildLayout, stripF, GeometryError, planPoint, FAMILIES, isPrimary, type Family, type Layout, type MemberLine } from './geometry';
+import { buildLayout, stripF, GeometryError, planPoint, transverseBays, FAMILIES, isPrimary, type Family, type Layout, type MemberLine } from './geometry';
 import { rankFamilies, type FamilyRank } from './hierarchy';
 import { etaEstimate, type EtaResult } from './eta';
 import { methodC, type MethodCMember } from './methodC';
@@ -384,6 +384,16 @@ function calculate(inputs: ProjectInputs, opts: RunOptions): CalcResult {
       target: layout.names.vgirder.many,
       message: `${layout.names.vgirder.one}s stand on the stiffener line${layout.replacedStiffeners_mm.length > 1 ? 's' : ''} at x = ${layout.replacedStiffeners_mm.map((x) => x.toFixed(0)).join(', ')} mm, so those stiffeners are omitted (the girder takes their place); the remaining ${layout.names.stiffener.many} are numbered ${layout.stiffeners.length ? `1 to ${layout.stiffeners.length}` : ''} from the left.`,
     });
+  if (inputs.transverses) {
+    const empty = transverseBays(inputs).filter((bay) => bay.ys.length === 0);
+    if (empty.length)
+      warnings.push({
+        id: 'EQ-W21',
+        kind: 'informational',
+        target: layout.names.transverse.many,
+        message: `${empty.length} bay${empty.length > 1 ? 's' : ''} between ${layout.names.girder.many} or the boundary (${empty.map((bay) => `y = ${bay.a.toFixed(0)} to ${bay.b.toFixed(0)} mm`).join('; ')}) ${empty.length > 1 ? 'are' : 'is'} no longer than the maximum spacing ${inputs.transverses.spacing_mm} mm, so no ${layout.names.transverse.one.toLowerCase()} is placed there. Reduce the spacing below the bay length to add one.`,
+      });
+  }
   for (const d of layout.droppedCrossings)
     warnings.push({ id: 'EQ-W16', kind: 'informational', target: `${d.a} / ${d.b}`, message: `These members meet within 1 mm of the boundary, so they are treated as both ending at the boundary there and are not connected.` });
 

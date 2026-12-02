@@ -179,6 +179,12 @@ export function resolvePlateSpansTo(inp: ProjectInputs): 'stiffeners' | 'transve
 /** Transverse y-positions: each bay between girders (or a girder and the boundary) is divided
  *  into equal parts no longer than the transverse spacing. */
 export function transversePositions(inp: ProjectInputs): number[] {
+  return transverseBays(inp).flatMap((bay) => bay.ys);
+}
+
+/** The bays between girders (or a girder and the boundary) and the transverses placed in each:
+ *  n = ⌈(b − a)/spacing⌉ − 1 at equal pitch, so a bay no longer than the spacing gets none. */
+export function transverseBays(inp: ProjectInputs): { a: number; b: number; ys: number[] }[] {
   const t = inp.transverses;
   if (!t || !(t.spacing_mm > 0)) return [];
   const bd = inp.boundary;
@@ -186,14 +192,14 @@ export function transversePositions(inp: ProjectInputs): number[] {
   const hi = bd.shape === 'rectangle' ? bd.span_mm : bd.radius_mm;
   if (!(hi > lo)) return [];
   const lines = [lo, ...(inp.girders ? [...inp.girders.positions_mm].sort((a, b) => a - b) : []), hi];
-  const ys: number[] = [];
+  const bays: { a: number; b: number; ys: number[] }[] = [];
   for (let i = 0; i + 1 < lines.length; i++) {
     const a = lines[i]!;
     const b = lines[i + 1]!;
     const n = Math.max(Math.ceil((b - a) / t.spacing_mm - 1e-9) - 1, 0);
-    for (let j = 1; j <= n; j++) ys.push(a + ((b - a) * j) / (n + 1));
+    bays.push({ a, b, ys: Array.from({ length: n }, (_, j) => a + ((b - a) * (j + 1)) / (n + 1)) });
   }
-  return ys;
+  return bays;
 }
 
 /**

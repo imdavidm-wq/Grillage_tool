@@ -1,8 +1,10 @@
 // Stepped input form (01 §12). Values are edited in place on a cloned input object;
 // the calculation runs only when the user presses Run (01 §11).
 import { planeOf, type ProjectInputs, type MemberLoadInput, type SectionInput, type StructureType } from '../engine/types';
-import type { InputError } from '../engine/validate';
-import { buildLayout, stiffenerPositions, familyWords, type Layout } from '../engine/geometry';
+import { SLIVER_FRACTION, type InputError } from '../engine/validate';
+import { useEffect, useState } from 'preact/hooks';
+import { parsePositions } from './positions';
+import { buildLayout, stiffenerPositions, transverseBays, familyWords, type Layout } from '../engine/geometry';
 import { Info } from './learn/Learn';
 
 /** Layout for hints and default load positions only; the calculation builds its own. */
@@ -33,6 +35,40 @@ function Num(props: { label: string; value: number | null | undefined; unit?: st
           props.onChange(t.trim() === '' ? NaN : Number(t));
         }}
       />
+    </label>
+  );
+}
+
+/** Comma-separated position list. The text is kept as typed; the model is updated whenever the text
+ *  parses (empty entries ignored), so a half-typed list never blanks the plan. */
+function PositionsField(props: { label: string; field: string; values: number[]; errors: InputError[]; onChange: (v: number[]) => void }) {
+  const joined = props.values.join(', ');
+  const [text, setText] = useState(joined);
+  const [focused, setFocused] = useState(false);
+  // Follow outside changes (structure type reset, file load) when the field is not being edited.
+  useEffect(() => {
+    if (!focused) setText(joined);
+  }, [joined, focused]);
+  const parsed = parsePositions(text);
+  const bad = !parsed.ok || props.errors.some((x) => x.field.startsWith(props.field));
+  return (
+    <label class="field">
+      <span>
+        {props.label} <span class="unit">[mm, comma-separated]</span> <Info id={`field.${props.field}`} />
+      </span>
+      <input
+        class={bad ? 'bad' : ''}
+        value={text}
+        onFocus={() => setFocused(true)}
+        onBlur={() => setFocused(false)}
+        onInput={(e) => {
+          const t = (e.target as HTMLInputElement).value;
+          setText(t);
+          const p = parsePositions(t);
+          if (p.ok && p.values.length && p.values.join(', ') !== joined) props.onChange(p.values);
+        }}
+      />
+      {!parsed.ok && <span class="hint" style={{ color: 'var(--fail)' }}>“{parsed.bad}” is not a number; the plan keeps the last valid list.</span>}
     </label>
   );
 }
@@ -382,21 +418,19 @@ function GirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; update
         </label>
         {g && gs && (
           <>
-            <label class="field">
-              <span>
-                {bd.shape === 'rectangle' ? 'Positions along stiffener span' : 'Offsets y from the centre (− below)'} <span class="unit">[mm, comma-separated]</span>
-              </span>
-              <input
-                class={errors.some((x) => x.field.startsWith('girders.positions_mm')) ? 'bad' : ''}
-                value={g.positions_mm.join(', ')}
-                onChange={(e) =>
-                  update((d) => {
-                    const t = (e.target as HTMLInputElement).value;
-                    d.girders!.positions_mm = t.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
-                  })
-                }
-              />
-            </label>
+            <PositionsField
+              label={bd.shape === 'rectangle' ? 'Positions along stiffener span' : 'Offsets y from the centre (− below)'}
+              field="girders.positions_mm"
+              errors={errors}
+              values={g.positions_mm}
+              onChange={(vals) => update((d) => void (d.girders!.positions_mm = vals))}
+            />
+            <div class="hint">
+              {bd.shape === 'rectangle'
+                ? `Allowed: 0 < y < ${bd.span_mm} mm, all different.`
+                : `Allowed: −${bd.radius_mm} < y < ${bd.radius_mm} mm (inside the circle), all different.`}{' '}
+              Separate values with commas, e.g. −1200, 1200; a trailing comma is ignored while you type.
+            </div>
             <div class="hint">
               {bd.shape === 'rectangle'
                 ? `Each girder spans the panel width (${bd.width_mm} mm) between the side boundaries.`
@@ -493,8 +527,17 @@ function TransversesPanel({ inp, update, errors, lay }: { inp: ProjectInputs; up
           <>
             <Num label="Maximum spacing" unit="mm" field="transverses.spacing_mm" errors={errors} value={t.spacing_mm} onChange={(v) => update((d) => void (d.transverses!.spacing_mm = v))} />
             <div class="hint">
-              Parallel to the girders. Each bay between girders (or a girder and the boundary) is divided equally
-              {lay ? `: ${lay.transverses.length} transverse${lay.transverses.length === 1 ? '' : 's'}` : ''}.
+              Parallel to the girders. Each bay between girders (or a girder and the boundary) gets ⌈bay ÷ maximum spacing⌉ − 1 transverses at equal pitch, so a bay no longer than the maximum spacing gets none <Info id="EQ-W21" />
+              {lay ? `: ${lay.transverses.length} transverse${lay.transverses.length === 1 ? '' : 's'} in total` : ''}.
+              {transverseBays(inp).length > 1 && (
+                <ul class="list" style={{ margin: '.2rem 0 0' }}>
+                  {transverseBays(inp).map((bay, i) => (
+                    <li key={i} style={bay.ys.length ? undefined : { color: 'var(--fail)' }}>
+                      bay {Math.round(bay.a)} to {Math.round(bay.b)} mm ({Math.round(bay.b - bay.a)} mm): {bay.ys.length} {bay.ys.length ? `at ${Math.round((bay.b - bay.a) / (bay.ys.length + 1))} mm pitch` : '— spacing too large for this bay'}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
             <Sel label="End condition" value={t.endCondition} options={[['SS', 'Simply supported'], ['FF', 'Fixed–fixed']]} onChange={(v) => update((d) => void (d.transverses!.endCondition = v))} />
             <Sel
@@ -551,21 +594,16 @@ function VGirdersPanel({ inp, update, errors, lay }: { inp: ProjectInputs; updat
       </label>
       {v && (
         <>
-          <label class="field">
-            <span>
-              {bd.shape === 'rectangle' ? 'Positions x from the left boundary' : 'Offsets x from the centre (− left)'} <span class="unit">[mm, comma-separated]</span>
-            </span>
-            <input
-              class={errors.some((x) => x.field.startsWith('vgirders.positions_mm')) ? 'bad' : ''}
-              value={v.positions_mm.join(', ')}
-              onChange={(e) =>
-                update((d) => {
-                  const t = (e.target as HTMLInputElement).value;
-                  d.vgirders!.positions_mm = t.split(',').map((x) => (x.trim() === '' ? NaN : Number(x)));
-                })
-              }
-            />
-          </label>
+          <PositionsField
+            label={bd.shape === 'rectangle' ? 'Positions x from the left boundary' : 'Offsets x from the centre (− left)'}
+            field="vgirders.positions_mm"
+            errors={errors}
+            values={v.positions_mm}
+            onChange={(vals) => update((d) => void (d.vgirders!.positions_mm = vals))}
+          />
+          <div class="hint">
+            Allowed: {bd.shape === 'rectangle' ? `0 < x < ${bd.width_mm} mm` : `−${bd.radius_mm} < x < ${bd.radius_mm} mm`}, all different, and either on a {names.stiffener.one.toLowerCase()} line or at least {Math.round(SLIVER_FRACTION * inp.stiffeners.spacing_mm)} mm (10 % of the spacing) clear of it.
+          </div>
           <div class="hint">
             Parallel to the {names.stiffener.many}, spanning {bd.shape === 'rectangle' ? `${bd.span_mm} mm between the boundaries` : 'their chords between hull supports'}. Put one on a {names.stiffener.one.toLowerCase()} line to replace that member (EQ-W20)
             {lay && lay.replacedStiffeners_mm.length ? ` — now replacing x = ${lay.replacedStiffeners_mm.map((x) => Math.round(x)).join(', ')} mm` : ''}. They cross the {names.girder.many} at the same level: Method A solves the two sets together as one grid (P-26).
