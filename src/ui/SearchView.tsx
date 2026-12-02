@@ -37,6 +37,8 @@ export function SearchView({ inp, update, r }: { inp: ProjectInputs; update: Upd
   const [res, setRes] = useState<SearchResult | null>(null);
   const [count, setCount] = useState(0);
   const [busy, setBusy] = useState(false);
+  /** Same grid without the early stop (the check in docs/review/optimiser_proof.md). */
+  const [full, setFull] = useState<SearchResult | null>(null);
   const cancel = useRef(false);
   useEffect(() => () => void (cancel.current = true), []);
 
@@ -62,12 +64,13 @@ export function SearchView({ inp, update, r }: { inp: ProjectInputs; update: Upd
       </section>
     );
 
-  const run = () => {
+  const run = (prune = true) => {
     cancel.current = false;
-    setRes(null);
+    if (prune) setRes(null);
+    setFull(null);
     setCount(0);
     setBusy(true);
-    const gen = searchDesigns(inp, spec, true);
+    const gen = searchDesigns(inp, spec, prune);
     let n = 0;
     const step = () => {
       if (cancel.current) return setBusy(false);
@@ -75,7 +78,7 @@ export function SearchView({ inp, update, r }: { inp: ProjectInputs; update: Upd
       while (performance.now() - t0 < 40) {
         const it = gen.next();
         if (it.done) {
-          setRes(it.value);
+          (prune ? setRes : setFull)(it.value);
           setCount(it.value.evaluated);
           setBusy(false);
           return;
@@ -95,9 +98,11 @@ export function SearchView({ inp, update, r }: { inp: ProjectInputs; update: Upd
           Design search: lightest passing design in your grid <Info id="search.setup" />
         </h3>
         <p class="hint">
-          Every combination is checked with the ordinary calculation. The {names.stiffener.many}’ depth is scanned upwards and stops at the first passing depth for each
-          combination of the other variables; that point is the lightest on its line (mass only rises with depth), so nothing lighter is missed. Sections come from your
-          quick-design ratios, stock list and minimums.
+          This is not an iterative optimiser, so it cannot settle in a local minimum: every combination of plate thickness, spacing and the other depths is checked with
+          the ordinary calculation. The only shortcut: for each combination, the {names.stiffener.many}’ depth is tried upwards and the scan stops at the first passing
+          depth, because a deeper section from your ratios is never lighter — even if a deeper one would fail again and pass again further up, it cannot be lighter. The
+          result is the lightest passing design <b>in your grid</b>; designs between or outside the grid values are not claimed. Proof and tests:
+          docs/review/optimiser_proof.md; use “Verify by full enumeration” to check it here. <Info id="search.proof" />
         </p>
         <div class="xgrid">
           <label>
@@ -109,11 +114,11 @@ export function SearchView({ inp, update, r }: { inp: ProjectInputs; update: Upd
             <input value={sText} onInput={(e) => setSText((e.target as HTMLInputElement).value)} />
           </label>
           <label>
-            Penalty per member [kg]
+            <span>Penalty per member [kg] <Info id="search.penalty" /></span>
             <input type="number" value={penalty} onInput={(e) => setPenalty(Number((e.target as HTMLInputElement).value))} />
           </label>
           <label>
-            Report checks with U ≥
+            <span>Report checks with U ≥ <Info id="search.activeU" /></span>
             <input type="number" step="0.01" value={activeU} onInput={(e) => setActiveU(Number((e.target as HTMLInputElement).value))} />
           </label>
         </div>
@@ -160,14 +165,37 @@ export function SearchView({ inp, update, r }: { inp: ProjectInputs; update: Upd
           {busy ? (
             <button class="small-btn" onClick={() => (cancel.current = true)}>Stop ({count} done)</button>
           ) : (
-            <button class="small-btn primary" disabled={size.worst > MAX_EVALUATIONS || missingRatios.length > 0 || r.status === 'INPUT ERROR'} onClick={run}>
-              Search
-            </button>
+            <>
+              <button class="small-btn primary" disabled={size.worst > MAX_EVALUATIONS || missingRatios.length > 0 || r.status === 'INPUT ERROR'} onClick={() => run(true)}>
+                Search
+              </button>
+              {res && (
+                <button class="small-btn" title="Re-run the same grid with no early stop and compare the optimum" onClick={() => run(false)}>
+                  Verify by full enumeration
+                </button>
+              )}
+            </>
           )}
         </div>
       </section>
+      {res && full && <FullCheck res={res} full={full} />}
       {res && <Results res={res} names={names} update={update} />}
     </div>
+  );
+}
+
+/** Result of the full-enumeration check: the early stop must give the same optimum. */
+function FullCheck({ res, full }: { res: SearchResult; full: SearchResult }) {
+  const same =
+    (res.best === null && full.best === null) ||
+    (res.best !== null && full.best !== null && res.best.objective === full.best.objective && JSON.stringify(res.best.inputs) === JSON.stringify(full.best.inputs));
+  return (
+    <section class="xcard">
+      <div class={same ? 'okbox' : 'errbox'}>
+        {same ? '✔ Same optimum' : '✘ Different optimum — please report this'}: early stop {res.evaluated} calculations, full enumeration {full.evaluated} calculations
+        {full.best ? ` (objective ${fmt(full.best.objective, 5)} kg/m²)` : ' (no feasible design in either)'}.
+      </div>
+    </section>
   );
 }
 

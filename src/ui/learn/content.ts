@@ -116,8 +116,27 @@ export const LEARN: Record<string, LearnEntry> = {
     title: 'Setting up the search',
     what: 'Lists of plate thicknesses and spacings, and a depth range for each family you want to vary.',
     physics:
-      'Keep grids practical: the plate thicknesses you can buy, spacings that suit the frame, and depths in fabrication steps. The stiffener depth is scanned upwards and stops at the first passing depth, because mass only rises with depth — that early stop cannot miss a lighter design. A penalty per member stops the search favouring many light members that are expensive to build.',
+      'Keep grids practical: the plate thicknesses you can buy, spacings that suit the frame, and depths in fabrication steps. The search is an enumeration, not an iterative optimiser, so it cannot get stuck in a local minimum. The stiffener depth is scanned upwards and stops at the first passing depth, because mass only rises with depth — that early stop cannot miss a lighter design, even if strength is not monotone. A penalty per member stops the search favouring many light members that are expensive to build.',
     read: 'Hughes 1983, Ship Structural Design (degenerate minimum-weight designs) [R-HUGHES] — not held, location TO CONFIRM',
+  },
+  'search.proof': {
+    title: 'Why the early stop cannot miss a lighter design',
+    what: 'The search checks every combination you give it, except that each stiffener-depth scan stops at its first passing depth.',
+    physics:
+      'Your ratios round every dimension up, so a deeper stiffener is never lighter; with everything else fixed, the mass only rises up the scan. Whatever happens to strength further up — fail, pass again, several local minima — any later passing depth is at least as heavy. So the first passing depth is the lightest on its scan, and the best over all scans is the best in the grid. This is a derived argument, not taken from a reference. “Verify by full enumeration” re-runs the grid without the stop and confirms the same answer.',
+    read: 'docs/review/optimiser_proof.md (proof and tests V-O1 to V-O7)',
+  },
+  'search.penalty': {
+    title: 'Penalty per member',
+    what: 'Extra kilograms added to each member when ranking designs: objective = (mass + penalty × number of members) ÷ plated area.',
+    physics:
+      'A pure minimum-mass search tends to choose many closely spaced, very light members, which cost more to cut, fit and weld. A penalty of, say, 50 kg per member lets a design with fewer, heavier members win if it is within 50 kg per member removed. It is your fabrication-cost judgement (a user-defined criterion): it never changes the checks, PASS/FAIL or the reported mass. 0 = rank by mass only.',
+    read: 'Hughes 1983, Ship Structural Design (degenerate minimum-weight designs) [R-HUGHES] — not held, location TO CONFIRM',
+  },
+  'search.activeU': {
+    title: 'Report checks with U ≥',
+    what: 'U is the utilisation of a check: demand ÷ allowable (1.0 = exactly at the allowable). Checks of the best design at or above this value are listed as “active”.',
+    physics: 'Active checks are what stop the design getting lighter: thicken or deepen what they point at, not anything else. The value only changes the list shown; it does not change the search or the verdict.',
   },
   'search.result': {
     title: 'Search result',

@@ -375,7 +375,7 @@ and the η comparison remain Stage 4.
 | EQ-N5 | Deflection plot (feedback round 1): solved member deflections on member lines, zero on the boundary, transfinite (Coons) blend inside each bay, optionally plus each bay's Roark plate deflection (EQ-35/36) × sin πu sin πv (SS) or ¼(1−cos 2πu)(1−cos 2πv) (clamped). Plotting only; no check uses it. On a circle, bays cut by the hull are approximate | NUM | `src/engine/field.ts`; tests reproduce v(s) on every member line |
 | EQ-Q1 | t_w = r_tw h_w; b_f = r_bf h_w; t_f = r_tf h_w; flat bar t = r_t h | USR (ratios) | Heuristic generator, not a rule |
 | EQ-Q2 | Rounding: thicknesses up to the next available stock value; depths and widths up to the increment; then apply minimum dimensions | USR | Order stated in the report |
-| EQ-O1 | Bounded enumeration over user grids, with optional monotone pruning (only for checks verified monotone in the variable) | NUM | 01 §17 |
+| EQ-O1 | Bounded enumeration over user grids; the inner depth scan stops at its first feasible depth, exact because the objective is non-decreasing along the scan (no strength monotonicity assumed) | NUM / DER | 01 §17; proof in `docs/review/optimiser_proof.md` (feedback round 2), V-O6/V-O7 |
 
 **Stage 5 (implemented 2026-11-30, `src/engine/quick.ts`).** EQ-Q1/Q2 as above, in the order: raw
 dimensions → thicknesses up to the next stock value → depths and widths up to the increment →
